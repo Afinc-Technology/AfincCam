@@ -1,37 +1,40 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using System.Net.WebSockets;
+using System.Runtime.InteropServices;
 using AfincCam.Source;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace AfincCam.App;
 
 /// <summary>
-/// Entrega a imagem do telefone ao driver da camera. O driver pede quadros por uma porta local;
-/// enquanto houver pedidos, este lado recebe o video do telefone e decodifica com o ffmpeg.
-/// Sem ninguem usando a camera, nada e decodificado: custo zero.
+/// Entrega a imagem do telefone ao driver da camera. O driver (dentro do servico de cameras do Windows) pede
+/// quadros por uma porta local e recebe o mais recente em NV12.
 /// </summary>
 public sealed class Feeder : IDisposable
 {
-    private const int IdleMs = 5000;                // sem pedidos por este tempo, para de decodificar
-    private readonly string _phone;
+    private const int IdleMs = 5000;                // sem pedidos por este tempo, a decodificacao pode parar
     private readonly TcpListener _listener = new(IPAddress.Loopback, Shared.FeedPort);
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private readonly byte[] _latest = new byte[Shared.FrameBytes];
     private long _latestAt, _lastRequest = -100000;
 
-    public Feeder(string phone) { _phone = phone; }
-
     /// <summary>Algum programa esta lendo a camera agora.</summary>
     public bool InUse => Environment.TickCount64 - Interlocked.Read(ref _lastRequest) < 2000;
-    public string? Error { get; private set; }
+    /// <summary>Vale a pena estar decodificando (houve pedido ha pouco).</summary>
+    public bool Wanted => Environment.TickCount64 - Interlocked.Read(ref _lastRequest) < IdleMs;
 
     public void Start()
     {
         _listener.Start();
         _ = Task.Run(AcceptLoop);
-        _ = Task.Run(DecodeLoop);
+    }
+
+    /// <summary>Um quadro NV12 novo, vindo do decodificador.</summary>
+    public void Push(nint frame)
+    {
+        lock (_gate) { Marshal.Copy(frame, _latest, 0, Shared.FrameBytes); _latestAt = Environment.TickCount64; }
     }
 
     private async Task AcceptLoop()
@@ -71,80 +74,87 @@ public sealed class Feeder : IDisposable
         }
     }
 
-    private async Task DecodeLoop()
-    {
-        while (!_stop.IsCancellationRequested)
-        {
-            if (Environment.TickCount64 - Interlocked.Read(ref _lastRequest) > IdleMs) { await Task.Delay(100); continue; }
-            try { await DecodeOnce(); Error = null; }
-            catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException) { }
-            catch (Exception e) { Error = e.Message; }
-            await Task.Delay(700);
-        }
-    }
-
-    private async Task DecodeOnce()
-    {
-        using var ws = new ClientWebSocket();
-        using var connect = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-        connect.CancelAfter(3000);
-        await ws.ConnectAsync(new Uri($"ws://{_phone}/stream"), connect.Token);
-
-        int w = Shared.Width, h = Shared.Height;
-        // H.264 cru entra, NV12 no tamanho da camera sai; imagem em pe ganha faixas pretas nos lados
-        var psi = new ProcessStartInfo("ffmpeg")
-        {
-            RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
-            Arguments = "-hide_banner -loglevel error -fflags nobuffer -flags low_delay -probesize 65536 -analyzeduration 0 " +
-                        "-threads 2 -thread_type slice -f h264 -i pipe:0 " +
-                        $"-vf \"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2\" " +
-                        "-fps_mode passthrough -pix_fmt nv12 -f rawvideo pipe:1"
-        };
-        using var ff = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg não iniciou (está no PATH?)");
-        try
-        {
-            _ = Task.Run(() =>
-            {
-                var o = ff.StandardOutput.BaseStream;
-                var buf = new byte[Shared.FrameBytes];
-                while (true)
-                {
-                    int n = 0;
-                    while (n < buf.Length) { int r = o.Read(buf, n, buf.Length - n); if (r <= 0) return; n += r; }
-                    lock (_gate) { Buffer.BlockCopy(buf, 0, _latest, 0, buf.Length); _latestAt = Environment.TickCount64; }
-                }
-            });
-
-            var stdin = ff.StandardInput.BaseStream;
-            var rx = new byte[8 << 20];
-            bool gotKey = false;
-            while (ws.State == WebSocketState.Open && !_stop.IsCancellationRequested && !ff.HasExited)
-            {
-                if (Environment.TickCount64 - Interlocked.Read(ref _lastRequest) > IdleMs) break;      // ninguem mais usa a camera
-                int len = 0;
-                WebSocketReceiveResult r;
-                do
-                {
-                    r = await ws.ReceiveAsync(new ArraySegment<byte>(rx, len, rx.Length - len), _stop.Token);
-                    len += r.Count;
-                } while (!r.EndOfMessage && len < rx.Length);
-                if (r.MessageType == WebSocketMessageType.Close) break;
-                if (r.MessageType != WebSocketMessageType.Binary || len <= 9) continue;
-                int type = rx[0];                           // 1 = keyframe (com SPS/PPS), 2 = quadro, 3 = audio
-                if (type == 1) gotKey = true;
-                if ((type == 1 || type == 2) && gotKey) { stdin.Write(rx, 9, len - 9); stdin.Flush(); }
-            }
-        }
-        finally
-        {
-            try { if (!ff.HasExited) ff.Kill(true); } catch { }
-            lock (_gate) _latestAt = 0;
-        }
-    }
-
     public void Dispose()
     {
         _stop.Cancel();
         try { _listener.Stop(); } catch { }
+    }
+}
+
+/// <summary>
+/// Decodifica o video do telefone sem programa externo: uma pagina oculta no WebView2 (que ja vem no Windows 11)
+/// usa o decodificador do navegador e escreve os quadros numa memoria partilhada com este processo.
+/// </summary>
+public sealed class WebDecoder : IDisposable
+{
+    private readonly Form _form = new() { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
+        Location = new Point(-32000, -32000), Size = new Size(64, 64), Opacity = 0 };
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    private readonly Feeder _feeder;
+    private CoreWebView2SharedBuffer? _buffer;
+    private bool _ready;
+    private string? _running;
+
+    public string? Error { get; private set; }
+
+    public WebDecoder(Feeder feeder)
+    {
+        _feeder = feeder;
+        _form.Controls.Add(_web);
+        _form.Load += async (_, _) => await Init();
+        _form.Show();
+    }
+
+    public static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam", "WebView2");
+
+    private async Task Init()
+    {
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, DataFolder);
+            await _web.EnsureCoreWebView2Async(env);
+            var core = _web.CoreWebView2;
+            // a pagina vem de uma pasta local, servida como https para o navegador liberar o decodificador
+            core.SetVirtualHostNameToFolderMapping("afinccam.app", Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Allow);
+            core.WebMessageReceived += (_, e) =>
+            {
+                var b = _buffer;
+                if (b == null || !int.TryParse(e.WebMessageAsJson, out int slot) || slot is < 0 or > 1) return;
+                _feeder.Push(b.Buffer + slot * Shared.FrameBytes);
+            };
+            core.NavigationCompleted += (_, e) =>
+            {
+                if (!e.IsSuccess) { Error = "o decodificador não carregou"; return; }
+                _buffer?.Dispose();
+                _buffer = env.CreateSharedBuffer((ulong)(2 * Shared.FrameBytes));
+                core.PostSharedBufferToScript(_buffer, CoreWebView2SharedBufferAccess.ReadWrite, "");
+                _ready = true;
+                var want = _running; _running = null;
+                Set(want);
+            };
+            core.Navigate("https://afinccam.app/decoder.html");
+        }
+        catch (Exception e) { Error = "WebView2: " + e.Message; }
+    }
+
+    /// <summary>Decodificar o video deste telefone (host:porta), ou parar (null).</summary>
+    public void Set(string? host)
+    {
+        if (!_ready) { _running = host; return; }
+        if (host == _running) return;
+        _running = host;
+        try
+        {
+            _web.CoreWebView2.PostWebMessageAsJson(host != null
+                ? "{\"cmd\":\"start\",\"host\":\"" + host + "\"}"
+                : "{\"cmd\":\"stop\"}");
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        try { _buffer?.Dispose(); } catch { }
+        try { _form.Close(); } catch { }
     }
 }

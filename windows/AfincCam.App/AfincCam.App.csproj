@@ -20,6 +20,9 @@
     <Compile Include="..\AfincCam.Source\Shared.cs" Link="Shared.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="web\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="DirectNCore" Version="1.18.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>

@@ -164,6 +164,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         window.attributes = window.attributes.apply {
             if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -281,7 +282,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     /** Valor pronto (ISO 400, 1/60, Sol 5600 K...). Selecionado fica azul; "trava" ligada fica ambar. */
     private fun preset(text: String, on: Boolean, color: Int = blue, click: () -> Unit) = label(text, 14f, Color.WHITE, bold = on).apply {
         gravity = Gravity.CENTER
-        setPadding(dpi(15), dpi(9), dpi(15), dpi(9)); background = round(if (on) color else ink3, 10f)
+        setPadding(dpi(14), dpi(9), dpi(14), dpi(9)); background = round(if (on) color else Color.argb(150, 44, 44, 48), 6f)
         setOnClickListener { click() }
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dpi(6) }
     }
@@ -289,9 +290,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     /** Botao liga/desliga da barra de ferramentas. */
     private fun tool(text: String, on: Boolean, click: () -> Unit) = label(text, 11f, if (on) Color.WHITE else gray, bold = on).apply {
         gravity = Gravity.CENTER; letterSpacing = 0.08f
-        setPadding(dpi(12), dpi(9), dpi(12), dpi(9)); background = round(if (on) blue else Color.TRANSPARENT, 8f, if (on) blue else ink3)
+        // ligada = texto branco sobre um fundo discreto; desligada = so o texto cinza. O azul fica para o valor escolhido.
+        setPadding(dpi(11), dpi(9), dpi(11), dpi(9)); background = if (on) round(Color.argb(52, 255, 255, 255), 5f) else null
         setOnClickListener { click() }
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dpi(6) }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dpi(2) }
     }
 
     private fun buildTools() {
@@ -404,7 +406,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 val near = list.minByOrNull { abs(it - us) }
                 for (v in list) { if (man && v == near) cur = labels.size; item(shutterLabel(v.toLong(), fps)) { sv.enterManualExposure(); sv.uiSet("shutterUs", v) } }
                 chip(preset(shModeNames[shMode], false, color = ink3) { shMode = (shMode + 1) % shModeNames.size; ui.edit().putInt("shMode", shMode).apply(); later(0) }
-                    .apply { background = round(Color.TRANSPARENT, 10f, gray) })
+                    .apply { background = round(Color.TRANSPARENT, 6f, gray) })
                 chip(lockChip(s, "aeLock", "TRAVA AE"))
             }
             "iso" -> {
@@ -458,7 +460,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 chip(preset("FLAT", flat) { sv.uiSet("profile", "flat"); later(400) })
                 chip(preset("LUT NA SAÍDA", s.optBoolean("lutOut"), color = amber) { sv.uiSet("lutOut", !s.optBoolean("lutOut")); later(300) }
                     .apply { if (s.optBoolean("lutOut")) setTextColor(ink) })
-                chip(preset("+ .cube", false, color = ink3) { pickLut() }.apply { background = round(Color.TRANSPARENT, 10f, blueL) })
+                chip(preset("+ .cube", false, color = ink3) { pickLut() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })
                 if (curLut != "none" && curLut != Luts.REC709)
                     chip(preset("✕ LUT", false) { confirm("Excluir a LUT \"$curLut\"?") { sv.deleteLut(curLut); later(400) } }.apply { setTextColor(Color.rgb(255, 120, 105)) })
             }
@@ -479,7 +481,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 chip(label("  grava a ${sv.bitrateKbps() / 1000} Mb/s", 11f, gray))
             }
             "presets" -> {
-                chip(preset("+ SALVAR", false, color = ink3) { askPresetName() }.apply { background = round(Color.TRANSPARENT, 10f, blueL) })
+                chip(preset("+ SALVAR", false, color = ink3) { askPresetName() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })
                 for (n in sv.presetNames()) {
                     val del = { confirm("Excluir o preset \"$n\"?") { sv.deletePreset(n); later(250) } }
                     // nome (aplica) + X (exclui), colados como um botao so
@@ -587,7 +589,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
             afLocked = s.optBoolean("afLock") && !s.optBoolean("afManual")
             val locked = (aeL && (k == "iso" || k == "shutter" || k == "ev")) || (wbL && k == "wb") || (afLocked && k == "focus")
             v.setTextColor(if (k == param) blueL else if (locked) amber else Color.WHITE)
-            hudCells[k]?.background = if (k == param) round(Color.argb(70, 45, 107, 235), 8f) else null
+            hudCells[k]?.background = if (k == param) round(Color.argb(70, 45, 107, 235), 5f) else null
         }
     }
 
@@ -627,6 +629,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
 
     private fun setStandby(v: Boolean) {
         standby = v
+        svc()?.screenStandby = v
         standbyView.visibility = if (v) View.VISIBLE else View.GONE
         window.attributes = window.attributes.apply { screenBrightness = if (v) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         if (v) { detach(); engine()?.setMeter(false) } else attach()
@@ -688,9 +691,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         }
     }
 
+    private val screenRequest: (Boolean) -> Unit = { on -> if (on == standby) setStandby(!on) }
+
     private val mirrorTick = object : Runnable {
         override fun run() {
-            svc()?.let { it.setScreenSource(mirrorSource); it.onTouch = remoteTouch }
+            svc()?.let { sv ->
+                sv.setScreenSource(mirrorSource); sv.onTouch = remoteTouch
+                sv.onScreen = screenRequest
+                sv.wantStandby?.let { w -> sv.wantStandby = null; if (w != standby) setStandby(w) }
+            }
             if (System.currentTimeMillis() - mirrorAskedAt < 2500) grabScreen() else mirrorJpeg = null
             h.postDelayed(this, 140)
         }
@@ -804,7 +813,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     override fun onPause() {
         super.onPause()
         h.removeCallbacks(refresh); h.removeCallbacks(fast); h.removeCallbacks(mirrorTick)
-        svc()?.let { it.setScreenSource(null); it.onTouch = null }; mirrorJpeg = null
+        svc()?.let { it.setScreenSource(null); it.onTouch = null; it.onScreen = null }; mirrorJpeg = null
         engine()?.setMeter(false)
         (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(this)
     }
@@ -904,7 +913,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
             c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
             // janela do valor escolhido
             p.color = Color.argb(70, 45, 107, 235)
-            c.drawRoundRect(dp(5f), cy - gap / 2 + dp(3f), width - dp(18f), cy + gap / 2 - dp(3f), dp(10f), dp(10f), p)
+            c.drawRoundRect(dp(5f), cy - gap / 2 + dp(3f), width - dp(18f), cy + gap / 2 - dp(3f), dp(5f), dp(5f), p)
             val first = ((pos - cy) / gap).toInt().coerceAtLeast(0)
             val last = (((pos + cy) / gap).toInt() + 1).coerceAtMost(items.size - 1)
             p.textAlign = Paint.Align.CENTER

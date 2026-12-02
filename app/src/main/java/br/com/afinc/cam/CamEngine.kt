@@ -222,9 +222,12 @@ class CamEngine(
     private var baseGains: RggbChannelVector? = null
     private var baseXform: ColorSpaceTransform? = null
 
-    fun start() = eng.post { micChanged(); lutChanged(); open() }
+    /** false = camera solta (sem imagem, sem gasto), mas o app segue respondendo para religar a distancia. */
+    @Volatile var enabled = true
+    fun setCameraOn(on: Boolean) { enabled = on; eng.post { close(); if (on) open() else onChange() } }
+    fun start() = eng.post { micChanged(); lutChanged(); if (enabled) open() }
     fun stop() = eng.post { close() }
-    fun restart() = eng.post { close(); open() }
+    fun restart() = eng.post { close(); if (enabled) open() }
     fun applyRequest() = eng.post { pushRequest() }
 
     fun setPreview(surface: Surface?, w: Int, h: Int) = eng.post {

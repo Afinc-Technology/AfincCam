@@ -3,40 +3,80 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;600;700&family=Poppins:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* Identidade Afinc (afinc.com.br): preto #0B0B0C, azul #2D6BEB, Comfortaa + Poppins + JetBrains Mono.
-   As fontes vem da web; sem internet caem nas do sistema, o painel continua funcionando. */
-:root{--ink:#0B0B0C;--ink2:#1A1A1D;--ink3:#2C2C30;--g1:#48484E;--g2:#6E6E76;--g3:#9A9AA1;--g4:#C4C4C9;
-  --blue:#2D6BEB;--blue-d:#2559C4;--blue-l:#5B8DF0;--green:#1F8A5B;--red:#C0392B;--white:#fff;
+/* Painel de equipamento, nao de site: sem cartoes, sem botoes-pilula, sem azul decorativo.
+   Cor tem funcao: branco = escolhido, azul = ligado, ambar = travado, vermelho = gravando ou desligado.
+   Identidade Afinc: preto #0B0B0C, azul #2D6BEB, Comfortaa no logo, Poppins no texto, JetBrains Mono nos numeros.
+   As fontes vem da web; sem internet caem nas do sistema e o painel continua funcionando. */
+:root{--ink:#0B0B0C;--line:#232327;--line2:#36363C;--t1:#F2F2F3;--t2:#A9A9B0;--t3:#6C6C74;
+  --blue:#2D6BEB;--blue-l:#6C9AF5;--green:#2FB67A;--red:#D8443A;
   --display:'Comfortaa','Segoe UI',sans-serif;--body:'Poppins','Segoe UI',Arial,sans-serif;--mono:'JetBrains Mono',Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--ink);color:var(--white);font:13px/1.45 var(--body);padding:12px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.logo{font:700 20px var(--display);letter-spacing:-.4px}.logo i{color:var(--blue);font-style:normal}.logo small{font:500 12px var(--body);color:var(--g3);margin-left:6px}
-#conn{font:500 10px var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--g3);display:flex;align-items:center;gap:6px}
-#conn b{width:8px;height:8px;border-radius:50%;background:var(--red)}#conn.on b{background:var(--green)}
-#live{font:400 11px/1.6 var(--mono);color:var(--g3);margin-bottom:10px;min-height:36px}#live b{color:var(--white);font-weight:500}
-section{background:var(--ink2);border:1px solid var(--ink3);border-radius:14px;padding:12px;margin-bottom:8px}
-section h2{font:600 10px var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--blue-l);margin:0 0 9px}
-.row{display:flex;align-items:center;gap:8px;margin:7px 0}
-.row>label:first-child{flex:0 0 82px;color:var(--g4)}
-.row input[type=range]{flex:1;accent-color:var(--blue);min-width:0}
-.row output{flex:0 0 54px;text-align:right;font:500 11px var(--mono)}
-.seg{display:flex;gap:5px;flex-wrap:wrap}
-button,select,input[type=text]{background:var(--ink);color:var(--white);border:1px solid var(--ink3);border-radius:999px;padding:7px 13px;font:500 12px var(--body);cursor:pointer;transition:border-color .15s,background .15s}
-button:hover{border-color:var(--blue)} button.on{background:var(--blue);border-color:var(--blue)}
-button.primary{background:var(--blue);border-color:var(--blue)} button.primary:hover{background:var(--blue-d)}
-button.stop{background:var(--red);border-color:var(--red)}
+body{margin:0;background:var(--ink);color:var(--t1);font:13px/1.4 var(--body);padding:0 14px 24px;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:baseline;justify-content:space-between;padding:14px 0 11px}
+.logo{font:700 19px var(--display);letter-spacing:-.4px}.logo i{color:var(--blue);font-style:normal}.logo small{display:inline;font:500 12px var(--body);color:var(--t3);margin:0 0 0 5px}
+#conn{font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t3);display:flex;align-items:center;gap:6px}
+#conn b{width:6px;height:6px;border-radius:50%;background:var(--red)}#conn.on b{background:var(--green)}#conn.on{color:var(--t2)}
+
+/* faixa de leituras, como a do telefone: rotulo pequeno em cima, valor embaixo */
+#live{display:grid;grid-template-columns:1.35fr .6fr .8fr .8fr 1fr;gap:6px;margin:0 -14px;padding:10px 14px;min-height:54px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);font:400 12px var(--body);color:var(--t3);align-items:center}
+#live .c{display:flex;flex-direction:column;gap:4px;min-width:0}
+#live .c span{font:500 9px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--t3)}
+#live .c b{font:500 13px var(--mono);color:var(--t1);white-space:nowrap}
+#live .msg{grid-column:1/-1}
+
+/* chaves gerais: camera e tela do telefone */
+.power{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);margin:0 -14px;border-bottom:1px solid var(--line)}
+.power button{border:0;border-radius:0;background:var(--ink);padding:11px 14px;display:flex;justify-content:space-between;align-items:center;color:var(--t2);font-weight:400}
+.power button em{font:500 11px var(--mono);font-style:normal;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+.power button.stop{background:var(--ink)}.power button.stop em{color:var(--red)}
+.power button:hover{background:#111113}
+
+section{padding:15px 0 9px;border-bottom:1px solid var(--line)}
+section h2{font:500 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--t3);margin:0 0 7px}
+.row{display:flex;align-items:center;gap:10px;min-height:30px;margin:3px 0}
+.row>label:first-child:not(.chk){flex:0 0 88px;color:var(--t2)}
+.row output{flex:0 0 58px;text-align:right;font:500 12px var(--mono);color:var(--t1)}
+
+input[type=range]{flex:1;min-width:0;-webkit-appearance:none;appearance:none;height:20px;background:transparent;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:var(--t1);margin-top:-5px}
+input[type=range]:active::-webkit-slider-thumb{background:var(--blue-l)}
+
+button,select,input[type=text]{background:transparent;color:var(--t1);border:1px solid var(--line2);border-radius:5px;padding:6px 11px;font:500 12px var(--body);cursor:pointer}
+button:hover{border-color:var(--t3)}
+button.on{background:var(--t1);border-color:var(--t1);color:var(--ink)}
+button.primary{border-color:var(--red);color:var(--red)}button.primary:hover{background:rgba(216,68,58,.12);border-color:var(--red)}
+button.stop{background:var(--red);border-color:var(--red);color:#fff}
 button.wide{flex:1}
-select{flex:1;min-width:0;border-radius:12px} input[type=text]{flex:1;min-width:0;cursor:text;border-radius:12px}
-.chk{display:flex;align-items:center;gap:7px;color:var(--g4);cursor:pointer} .chk input{accent-color:var(--blue)}
-.dim{opacity:.38;pointer-events:none}
-small{color:var(--g3);font-size:11px} .mono{font-family:var(--mono)}
+/* grupo de opcoes: botoes colados, como um seletor */
+.seg{display:flex;flex-wrap:wrap}
+.seg button{border-radius:0;margin:0 -1px -1px 0}
+.seg button:first-child{border-radius:5px 0 0 5px}.seg button:last-child{border-radius:0 5px 5px 0}
+.seg button.on{position:relative;z-index:1}
+select{flex:1;min-width:0;background:var(--ink)}
+input[type=text]{flex:1;min-width:0;cursor:text}
+input[type=file]{flex:1;min-width:0;color:var(--t3);font:400 11px var(--body)}
+:focus-visible{outline:1px solid var(--blue-l);outline-offset:1px}
+
+/* liga/desliga */
+.chk{display:flex;align-items:center;gap:9px;color:var(--t2);cursor:pointer}
+.chk input{-webkit-appearance:none;appearance:none;flex:none;width:28px;height:16px;border-radius:8px;background:var(--line2);position:relative;margin:0;cursor:pointer;transition:background .12s}
+.chk input::after{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--t2);transition:transform .12s,background .12s}
+.chk input:checked{background:var(--blue)}.chk input:checked::after{transform:translateX(12px);background:#fff}
+.chk:has(input:checked){color:var(--t1)}
+
+.dim{opacity:.35;pointer-events:none}
+small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5px}
+.mono{font-family:var(--mono)}
+#monBox{border-radius:4px!important}
 </style></head><body>
 <header><div class="logo">afinc<i>.</i><small>cam</small></div><div id="conn"><b></b><span>offline</span></div></header>
-<div id="live">conectando…</div>
+<div id="live"><div class="msg">conectando…</div></div>
+<div class="power"><button id="camBtn" title="Solta a câmera do telefone; o app continua aberto para religar daqui">Câmera<em>ligada</em></button><button id="scrBtn" title="Apaga a tela do telefone; a câmera continua">Tela<em>ligada</em></button></div>
 
 <section><h2>Tela do telefone</h2>
-  <label class="chk"><input type="checkbox" id="mon"> Espelhar a tela do telefone aqui</label>
+  <label class="chk"><input type="checkbox" id="mon">Espelhar e controlar daqui</label>
   <div id="monBox" style="display:none;margin-top:8px;background:#000;border-radius:12px;overflow:hidden">
     <img id="monImg" alt="Tela do telefone" draggable="false" style="width:100%;display:block;touch-action:none;user-select:none;cursor:pointer">
     <small id="monMsg" style="display:none;padding:10px;text-align:center">abra o Afinc Cam no telefone</small>
@@ -49,7 +89,7 @@ small{color:var(--g3);font-size:11px} .mono{font-family:var(--mono)}
   <div class="row"><label class="chk"><input type="checkbox" id="autoRotate">Rotação automática</label></div>
   <div class="row"><label>Ajuste</label><div class="seg" id="rotation">
     <button data-v="0">0°</button><button data-v="90">90°</button><button data-v="180">180°</button><button data-v="270">270°</button></div></div>
-  <div class="row"><label class="chk" id="stab_w"><input type="checkbox" id="stab">Estabilização (soma atraso)</label></div>
+  <div class="row"><label class="chk" id="stab_w" title="Corta um pouco a imagem e pode somar atraso; em tripé, deixe desligada"><input type="checkbox" id="stab">Estabilização</label></div>
   <div class="row"><label class="chk"><input type="checkbox" id="mirror">Espelhar</label>
     <label class="chk" id="torch_w"><input type="checkbox" id="torch">Flash</label></div>
 </section>
@@ -58,7 +98,7 @@ small{color:var(--g3);font-size:11px} .mono{font-family:var(--mono)}
   <div class="row"><button id="recBtn" class="primary wide">● Gravar</button></div>
   <div class="row"><label class="chk" id="recAudio_w"><input type="checkbox" id="recAudio">Áudio do telefone</label></div>
   <div class="row"><label>Qualidade</label><select id="recSize"></select></div>
-  <div class="row" id="recCodec_r"><label>Codec</label><select id="recCodec"><option value="h264">H.264</option><option value="h265">H.265 (arquivo menor)</option></select></div>
+  <div class="row" id="recCodec_r"><label>Codec</label><select id="recCodec"><option value="h264">H.264</option><option value="h265">H.265</option></select></div>
   <div class="row"><label>Bitrate</label><select id="recBitrate">
     <option value="0">Automático</option><option value="10000">10 Mb/s</option><option value="20000">20 Mb/s</option><option value="35000">35 Mb/s</option>
     <option value="50000">50 Mb/s</option><option value="80000">80 Mb/s</option><option value="100000">100 Mb/s</option></select></div>
@@ -87,11 +127,11 @@ small{color:var(--g3);font-size:11px} .mono{font-family:var(--mono)}
 </section>
 
 <section><h2>Imagem</h2>
-  <div class="row"><label>Perfil</label><select id="profile"><option value="normal">Normal</option><option value="flat">Flat (para corrigir a cor depois)</option></select></div>
+  <div class="row"><label>Perfil</label><select id="profile"><option value="normal">Normal</option><option value="flat">Flat</option></select></div>
   <div class="row"><label>LUT</label><select id="lut"></select><button id="lutDel" title="Excluir esta LUT">×</button></div>
-  <div class="row"><label class="chk"><input type="checkbox" id="lutOut">Aplicar a LUT também no OBS e na gravação</label></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="lutOut">LUT na saída (OBS e gravação)</label></div>
   <div class="row"><label>Importar</label><input type="file" id="lutFile" accept=".cube"></div>
-  <small id="lutMsg">Sem a opção acima, a LUT aparece só no monitor do telefone.</small>
+  <small id="lutMsg">Desligada, a LUT aparece só no monitor do telefone.</small>
 </section>
 
 <section><h2>Fundo</h2>
@@ -108,7 +148,7 @@ small{color:var(--g3);font-size:11px} .mono{font-family:var(--mono)}
   <div class="row"><label>Resolução</label><select id="size"></select></div>
   <div class="row"><label>Quadros/s</label><select id="fps"></select></div>
   <div class="row"><label>Bitrate</label><input type="range" id="bitrate" min="1000" max="30000" step="500"><output id="bitrate_o"></output></div>
-  <div class="row"><label class="chk"><input type="checkbox" id="micLive">Áudio do telefone no OBS</label></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="micLive">Microfone do telefone no OBS</label></div>
 </section>
 
 <section><h2>Presets</h2>
@@ -172,6 +212,13 @@ $('recBitrate').addEventListener('change', () => set('recBitrate', +$('recBitrat
 const SIZE_NAME = {'same': 'A mesma da transmissão', '1280x720': '720p', '1920x1080': '1080p', '3840x2160': '4K'};
 $('rotation').querySelectorAll('button').forEach(b => b.addEventListener('click', () => set('rotation', +b.dataset.v)));
 $('psave').addEventListener('click', () => { const n = $('pname').value.trim(); if (n) { send({t: 'preset_save', name: n}); $('pname').value = ''; } });
+$('camBtn').addEventListener('click', () => send({t: 'cam', on: LIVE.camOn === false}));
+$('scrBtn').addEventListener('click', () => {
+  const on = !!LIVE.standby || LIVE.screenOff === true;          // esta apagada -> ligar
+  send({t: 'screen', on});
+  // dentro do Afinc Cam para Windows, com o telefone no USB, a tela apaga e acende de verdade
+  try { window.chrome && chrome.webview && chrome.webview.postMessage({cmd: 'screen', on}); } catch (e) {}
+});
 $('recBtn').addEventListener('click', () => send(LIVE.rec && LIVE.rec.active ? {t: 'rec_stop'} : {t: 'rec_start', audio: $('recAudio').checked}));
 
 function fillSelect(el, opts, cur) {
@@ -234,9 +281,14 @@ function renderLive(l) {
   LIVE = l || {};
   $('conn').classList.toggle('on', !!l.running); $('conn').lastElementChild.textContent = l.running ? 'no ar' : 'parada';
   const st = l.stats || {}, r = l.rec || {};
-  $('live').innerHTML = l.error ? `<span style="color:var(--red)">${esc(l.error)}</span>` :
-    `<b>${l.w}×${l.h}</b> · <b>${l.fps}</b> fps · ISO <b>${l.iso}</b> · 1/<b>${l.expUs ? Math.round(1e6 / l.expUs) : '—'}</b><br>` +
-    (l.receivers ? `latência <b>${st.pres || st.lat || '—'}</b> ms · descartes ${st.drops ?? 0}` : 'nenhum receptor conectado');
+  $('camBtn').lastElementChild.textContent = l.camOn === false ? 'desligada' : 'ligada'; $('camBtn').classList.toggle('stop', l.camOn === false);
+  const scrOff = !!l.standby || l.screenOff === true;
+  $('scrBtn').lastElementChild.textContent = scrOff ? 'desligada' : 'ligada'; $('scrBtn').classList.toggle('stop', scrOff);
+  const cell = (k, v) => `<div class="c"><span>${k}</span><b>${v}</b></div>`;
+  $('live').innerHTML = l.camOn === false ? '<div class="msg">Câmera desligada.</div>'
+    : l.error ? `<div class="msg" style="color:var(--red)">${esc(l.error)}</div>`
+    : cell('Saída', `${l.w}×${l.h}`) + cell('FPS', l.fps) + cell('ISO', l.iso) + cell('Obtur.', l.expUs ? '1/' + Math.round(1e6 / l.expUs) : '—') +
+      cell('Atraso', l.receivers ? (st.pres || st.lat || '—') + ' ms' : 'sem OBS');
   const b = $('recBtn');
   b.classList.toggle('stop', !!r.active); b.classList.toggle('primary', !r.active);
   b.textContent = r.active ? `■ Parar  ${String(Math.floor(r.secs / 60)).padStart(2, '0')}:${String(r.secs % 60).padStart(2, '0')}  ·  ${r.mb} MB` : '● Gravar';
@@ -253,7 +305,7 @@ function connect() {
     else if (j.t === 'live') renderLive(j);
     else if (j.t === 'lut_result') $('lutMsg').textContent = j.ok ? 'LUT "' + j.name + '" importada e selecionada.' : 'O telefone recusou a LUT.';
   };
-  ws.onclose = () => { $('conn').classList.remove('on'); $('conn').lastElementChild.textContent = 'offline'; $('live').textContent = 'telefone desconectado — reconectando…'; setTimeout(connect, 1000); };
+  ws.onclose = () => { $('conn').classList.remove('on'); $('conn').lastElementChild.textContent = 'offline'; $('live').innerHTML = '<div class="msg">Telefone desconectado. Reconectando…</div>'; setTimeout(connect, 1000); };
 }
 connect();
 

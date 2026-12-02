@@ -161,6 +161,8 @@ class CamService : Service() {
         put("rotEff", engine.effectiveRotation()); put("deviceRot", engine.deviceRot)
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
+        put("camOn", engine.enabled); put("standby", screenStandby)
+        put("screenOff", !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
         put("flatByCam", engine.flatByCam); put("tonemap", engine.liveTonemap)
         put("rec", rec())
         put("stats", try { JSONObject(lastStats) } catch (_: Exception) { JSONObject() })
@@ -218,6 +220,14 @@ class CamService : Service() {
             "rec_start" -> main.post { engine.startRecording(j.optBoolean("audio", settings.recAudio)); main.postDelayed({ broadcastState() }, 400) }
             // toque vindo do espelho no dock: a = down | move | up | cancel; x, y de 0 a 1 na tela do telefone
             "touch" -> main.post { onTouch?.invoke(j.optString("a"), j.optDouble("x", 0.0).toFloat(), j.optDouble("y", 0.0).toFloat()) }
+            // ligar/desligar a camera e a tela a distancia
+            "cam" -> main.post { engine.setCameraOn(j.optBoolean("on", true)); main.postDelayed({ broadcastState() }, 600) }
+            "screen" -> main.post {
+                val on = j.optBoolean("on", true)
+                val h = onScreen
+                if (h != null) h(on) else wantStandby = !on        // tela apagada: vale quando a tela voltar
+                broadcastState()
+            }
             "rec_stop" -> main.post { engine.stopRecording(); broadcastState() }
             "preset_save" -> savePreset(j.optString("name"))
             "preset_load" -> loadPreset(j.optString("name"))
@@ -238,6 +248,11 @@ class CamService : Service() {
     }
 
     // ---- presets e reset: usados pelo dock (acima) e pela tela do telefone
+
+    /** A tela do app recebe "ligar/desligar o monitor"; se ela nao estiver aberta, o pedido fica guardado. */
+    @Volatile var onScreen: ((Boolean) -> Unit)? = null
+    @Volatile var wantStandby: Boolean? = null
+    @Volatile var screenStandby = false
 
     /** Quem recebe os toques do espelho (a tela, enquanto aberta). */
     @Volatile var onTouch: ((String, Float, Float) -> Unit)? = null

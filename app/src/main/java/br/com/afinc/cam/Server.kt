@@ -5,6 +5,8 @@ import android.util.Base64
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -70,9 +72,11 @@ class Server(
 ) {
     /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
     @Volatile var screenJpeg: (() -> ByteArray?)? = null
+    companion object { const val DISCOVERY_PORT = 8095 }
     val streams = CopyOnWriteArrayList<WsClient>()
     val controls = CopyOnWriteArrayList<WsClient>()
     private var ss: ServerSocket? = null
+    private var disc: DatagramSocket? = null
     @Volatile private var running = false
 
     fun start() {
@@ -81,6 +85,26 @@ class Server(
         s.reuseAddress = true
         s.bind(InetSocketAddress(port))
         ss = s
+        // Descoberta na rede local: o Afinc Cam do PC pergunta por broadcast e o telefone responde,
+        // assim ninguem precisa digitar endereco para conectar por Wi-Fi.
+        thread(name = "srv-disc", isDaemon = true) {
+            try {
+                val ds = DatagramSocket(null)
+                ds.reuseAddress = true
+                ds.bind(InetSocketAddress(DISCOVERY_PORT))
+                disc = ds
+                val buf = ByteArray(64)
+                while (running) {
+                    val p = DatagramPacket(buf, buf.size)
+                    ds.receive(p)
+                    if (String(p.data, 0, p.length).startsWith("AFINCCAM?")) {
+                        val r = ("AFINCCAM! " + port + " " + android.os.Build.MODEL).toByteArray()
+                        ds.send(DatagramPacket(r, r.size, p.address, p.port))
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
         thread(name = "srv-accept", isDaemon = true) {
             while (running) {
                 try {
@@ -94,6 +118,7 @@ class Server(
     fun stop() {
         running = false
         try { ss?.close() } catch (_: Exception) {}
+        try { disc?.close() } catch (_: Exception) {}
         (streams + controls).forEach { it.close() }
     }
 

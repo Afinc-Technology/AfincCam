@@ -18,3 +18,4 @@ tools/wincam/obj/
 # Afinc Cam para Windows (.NET)
 windows/**/bin/
 windows/**/obj/
+windows/dist/

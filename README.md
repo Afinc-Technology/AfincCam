@@ -62,26 +62,36 @@ USB, abre o app no telefone, recarrega a fonte quando a câmera volta e ajusta o
 telefone gira. O helper e o `obs-setup` falam com o OBS pelo servidor WebSocket dele
 (**Ferramentas → Configurações do servidor WebSocket**, porta 4455, sem autenticação).
 
-## Afinc Cam para Windows (sem OBS)
+## Afinc Cam para Windows: instalar e usar
 
-A pasta `windows/` tem um aplicativo próprio para o PC, que não depende do OBS:
+Um instalador único (`AfincCam-Setup.exe`) deixa tudo pronto no PC, sem terminal e sem depender do OBS:
 
-- **Câmera "Afinc Cam"**: um driver de câmera virtual do Windows 11. Com o telefone conectado, qualquer programa
-  (Teams, Meet, Zoom, Câmera do Windows, o próprio OBS) lista a câmera **Afinc Cam**; ao desconectar, ela some.
-- **Painel**: os mesmos controles do dock, em janela própria, com ícone na bandeja.
+1. Rode o `AfincCam-Setup.exe` e aprove o aviso do Windows. Ele instala o aplicativo, registra a câmera
+   **Afinc Cam** e baixa o .NET se o computador ainda não tiver.
+2. Instale o app no telefone: pelo menu do ícone na bandeja (**Instalar o app no telefone**, com o cabo e a
+   depuração USB ligada) ou copiando o `AfincCam.apk` para o telefone.
+3. Abra o Afinc Cam no telefone. O PC o encontra sozinho:
+   - por **Wi-Fi**, com os dois na mesma rede (não precisa configurar nada);
+   - por **USB**, com a depuração USB ligada.
 
-Instalar: `windows\instalar.cmd` (compila, pede permissão de administrador para registrar o driver e instala em
-`C:\Program Files\AfincCam`). Remover: `windows\instalar.cmd -Remover`.
+O que o aplicativo faz:
 
-- Precisa de Windows 11, .NET 10 e ffmpeg no PATH. O túnel USB continua sendo o do `cam-helper` (`adb forward`),
-  que também sobe o aplicativo na bandeja.
-- O vídeo só é decodificado enquanto algum programa está usando a câmera; parado, o custo é zero.
-- A câmera é fixa em 1280×720 a 30 fps, só vídeo; imagem em pé ganha faixas pretas nos lados. Os primeiros
-  instantes depois de abrir a câmera saem pretos, até a decodificação começar.
-- O driver é baseado no exemplo [VCamNetSample](https://github.com/smourier/VCamNetSample) (MIT), de Simon Mourier.
+- **Câmera "Afinc Cam"** em qualquer programa (Teams, Meet, Zoom, Câmera do Windows, OBS), enquanto o telefone
+  estiver conectado. O vídeo só é decodificado quando algum programa está usando a câmera.
+- **Painel** com todos os controles, o espelho clicável da tela do telefone e os botões de ligar/desligar a
+  **câmera** e a **tela** do telefone. Pelo cabo, a tela apaga de verdade e a câmera continua transmitindo.
+- **OBS** (opcional): o menu da bandeja cria a fonte "Afinc Cam" na cena atual, e o aplicativo mantém o tamanho
+  dela igual ao da transmissão (em pé ou deitado).
+- Inicia com o Windows e fica na bandeja.
 
-Sem instalar o aplicativo, `tools\wincam.cmd` continua disponível: ele alimenta a câmera virtual do OBS
-("OBS Virtual Camera"), o que exige o OBS instalado e impede o "Iniciar câmera virtual" dele enquanto roda.
+Limites: Windows 11; a câmera é fixa em 1280×720 a 30 fps, só vídeo; os primeiros instantes depois de abrir a
+câmera saem pretos; ao acender a tela pelo PC o telefone volta na tela de bloqueio (em Xiaomi, a permissão
+"Mostrar na tela de bloqueio" do app evita isso); o instalador ainda não é assinado, então o Windows mostra o
+aviso do SmartScreen.
+
+Para quem desenvolve: `windows\montar-instalador.cmd` gera o Setup em `windows\dist` (precisa do .NET 10 SDK,
+do Inno Setup 6, do adb e do APK compilado). O driver é baseado no exemplo
+[VCamNetSample](https://github.com/smourier/VCamNetSample) (MIT), de Simon Mourier.
 
 ## Latência
 
