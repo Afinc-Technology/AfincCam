@@ -1,0 +1,28 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>Afinc Cam</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#A9A9B0;font:14px/1.5 'Segoe UI',Arial,sans-serif}
+main{width:300px;padding:20px}
+h1{margin:0 0 14px;font:600 24px 'Segoe UI',sans-serif;color:#fff;letter-spacing:-.4px}h1 i{color:#2D6BEB;font-style:normal}
+input{width:100%;box-sizing:border-box;margin:14px 0 10px;padding:11px 12px;background:transparent;color:#fff;border:1px solid #36363C;border-radius:5px;
+  font:500 24px Consolas,monospace;letter-spacing:.3em;text-align:center}
+input:focus{outline:1px solid #6C9AF5}
+button{width:100%;padding:10px;background:#F2F2F3;color:#0B0B0C;border:0;border-radius:5px;font:600 13px 'Segoe UI',sans-serif;cursor:pointer}
+#m{min-height:20px;margin-top:10px;font-size:12px;color:#D8443A}
+</style></head><body><main>
+<h1>afinc<i>.</i>cam</h1>
+Digite o código de 6 dígitos que aparece na tela do telefone.
+<form id="f"><input id="p" inputmode="numeric" maxlength="6" autocomplete="off" autofocus><button>Conectar</button></form>
+<div id="m"></div>
+</main><script>
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const m = document.getElementById('m'), pin = document.getElementById('p').value.replace(/\D/g, '');
+  if (pin.length !== 6) { m.textContent = 'São 6 dígitos.'; return; }
+  try {
+    const j = await (await fetch('/pair?pin=' + pin)).json();
+    if (j.ok) location.reload();
+    else m.textContent = j.locked ? 'Muitas tentativas. Espere um minuto.' : 'Código incorreto.';
+  } catch (x) { m.textContent = 'Sem resposta do telefone.'; }
+});
+</script></body></html>

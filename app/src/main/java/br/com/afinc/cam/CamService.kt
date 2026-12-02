@@ -31,6 +31,7 @@ class CamService : Service() {
     private lateinit var engine: CamEngine
     private val main = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
+    private lateinit var auth: Auth
     private var presets = JSONObject()
     @Volatile private var lastStats = "{}"
     @Volatile private var fpsOut = 0
@@ -65,7 +66,8 @@ class CamService : Service() {
         try { prefs.getString("settings", null)?.let { settings.load(JSONObject(it)) } } catch (_: Exception) {}
         try { prefs.getString("presets", null)?.let { presets = JSONObject(it) } } catch (_: Exception) {}
 
-        server = Server(PORT, assets, ::onText, ::onJoin, ::httpJson)
+        auth = Auth(this)
+        server = Server(PORT, assets, ::onText, ::onJoin, ::httpJson, auth)
         engine = CamEngine(this, server, settings) { main.post { broadcastState() } }
         try { server.start() } catch (e: Exception) { Log.e("AfincCam", "porta $PORT ocupada", e) }
 
@@ -258,6 +260,12 @@ class CamService : Service() {
     @Volatile var onTouch: ((String, Float, Float) -> Unit)? = null
 
     fun setScreenSource(f: (() -> ByteArray?)?) { server.screenJpeg = f }
+
+    // ---- pareamento (rede): a tela mostra o codigo e deixa trocar
+    fun pairPin(): String = auth.pin
+    fun pairAsked(): Boolean = System.currentTimeMillis() - auth.askedAt < 60_000
+    fun pairedCount(): Int = auth.count()
+    fun resetPairing() { auth.reset(); server.dropRemote() }
 
     private val lutUpload = StringBuilder()
     fun lutNames(): List<String> = Luts.names(this)

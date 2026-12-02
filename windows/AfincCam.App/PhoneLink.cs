@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace AfincCam.App;
 
@@ -18,6 +20,22 @@ public static class Tools
             try { var p = Path.Combine(dir.Trim(), exe); if (File.Exists(p)) return p; } catch { }
         }
         return null;
+    }
+
+    private static string? _lastLog;
+    /// <summary>Anota um problema em %LOCALAPPDATA%\AfincCam\afinccam.log (sem repetir a mesma linha em seguida).</summary>
+    public static void Log(string message)
+    {
+        try
+        {
+            var line = message.Split('\n')[0].Trim();
+            if (line == _lastLog) return;
+            _lastLog = line;
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "afinccam.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + message.Trim() + Environment.NewLine);
+        }
+        catch { }
     }
 
     /// <summary>Roda um programa sem janela e devolve a saida; null se nao rodou ou estourou o tempo.</summary>
@@ -37,6 +55,42 @@ public static class Tools
             return await read + await err;
         }
         catch { return null; }
+    }
+}
+
+/// <summary>
+/// Chaves de pareamento, uma por telefone. Ficam no perfil do usuario, cifradas pelo Windows (DPAPI): so esta
+/// conta, neste computador, consegue le-las.
+/// </summary>
+public static class Tokens
+{
+    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam", "telefones.json");
+
+    private static Dictionary<string, string> Load()
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(FilePath)) ?? new(); } catch { return new(); }
+    }
+
+    public static string? Get(string phoneId)
+    {
+        try
+        {
+            return Load().TryGetValue(phoneId, out var v)
+                ? Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)) : null;
+        }
+        catch { return null; }
+    }
+
+    public static void Set(string phoneId, string token)
+    {
+        try
+        {
+            var all = Load();
+            all[phoneId] = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(all));
+        }
+        catch { }
     }
 }
 
@@ -61,6 +115,12 @@ public sealed class PhoneLink : IDisposable
     private string? _wifiHost;
     private TcpListener? _relay;
     private volatile string? _relayTarget;
+    private volatile string? _token;        // chave do pareamento, que o repasse apresenta ao telefone em cada conexao
+    private string _wifiId = "";
+    private int _lastStatus;
+
+    /// <summary>Ha um telefone na rede, mas este computador ainda nao foi pareado com ele.</summary>
+    public bool NeedsPairing { get; private set; }
     private long _lastStart = -100000;
     private int _misses;
 
@@ -78,7 +138,7 @@ public sealed class PhoneLink : IDisposable
     {
         while (!_stop.IsCancellationRequested)
         {
-            try { await Pass(); } catch { }
+            try { await Pass(); } catch (Exception e) { Tools.Log("ligacao: " + e); }
             try { await Task.Delay(2000, _stop.Token); } catch { return; }
         }
     }
@@ -105,14 +165,22 @@ public sealed class PhoneLink : IDisposable
 
         if (host == null && !usb)
         {
-            if (_relay != null && await Alive(local)) { host = local; mode = "Wi-Fi"; }
+            if (_relay != null && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
             else
             {
                 StopRelay();
                 _wifiHost = await Discover();
-                if (_wifiHost != null && StartRelay(_wifiHost) && await Alive(local)) { host = local; mode = "Wi-Fi"; }
+                if (_wifiHost == null) NeedsPairing = false;
+                else
+                {
+                    _wifiId = await Hello(_wifiHost);
+                    _token = _wifiId.Length > 0 ? Tokens.Get(_wifiId) : null;
+                    if (StartRelay(_wifiHost) && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
+                    else NeedsPairing = _lastStatus == 401;        // o telefone respondeu, mas pede o codigo
+                }
             }
         }
+        else NeedsPairing = false;                                  // pelo cabo nao ha codigo
 
         if (host != null) { _misses = 0; _host = host; _mode = mode; }
         else if (++_misses >= 3) { _host = null; _mode = ""; _state = null; }
@@ -122,12 +190,47 @@ public sealed class PhoneLink : IDisposable
     {
         try
         {
+            _lastStatus = 0;
             using var r = await _http.GetAsync($"http://{host}/state", _stop.Token);
+            _lastStatus = (int)r.StatusCode;
             if (!r.IsSuccessStatusCode) return false;
             _state = await r.Content.ReadAsStringAsync(_stop.Token);
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>Pergunta ao telefone quem ele e. Devolve o identificador, ou "" numa versao antiga do app.</summary>
+    private async Task<string> Hello(string host)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync($"http://{host}/hello", _stop.Token));
+            return doc.RootElement.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "";
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>Pareia com o telefone achado na rede usando o codigo que ele mostra. Devolve (deu certo, travado por tentativas).</summary>
+    public async Task<(bool ok, bool locked)> Pair(string pin)
+    {
+        var host = _wifiHost;
+        if (host == null) return (false, false);
+        try
+        {
+            using var r = await _http.GetAsync($"http://{host}/pair?pin={Uri.EscapeDataString(pin)}", _stop.Token);
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(_stop.Token));
+            var root = doc.RootElement;
+            if (root.TryGetProperty("token", out var t) && t.GetString() is { Length: > 0 } token)
+            {
+                if (_wifiId.Length == 0) _wifiId = await Hello(host);
+                if (_wifiId.Length > 0) Tokens.Set(_wifiId, token);
+                _token = token;
+                return (true, false);
+            }
+            return (false, root.TryGetProperty("locked", out var l) && l.GetBoolean());
+        }
+        catch { return (false, false); }
     }
 
     private bool StartRelay(string target)
@@ -172,6 +275,17 @@ public sealed class PhoneLink : IDisposable
                 cts.CancelAfter(3000);
                 await b.ConnectAsync(t[0], int.Parse(t[1]), cts.Token);
                 var sa = a.GetStream(); var sb = b.GetStream();
+                // cada conexao e um pedido HTTP (ou a abertura de um WebSocket): a chave entra como cabecalho logo
+                // depois da primeira linha, e daqui em diante os bytes so passam
+                var tok = _token;
+                if (tok != null)
+                {
+                    var line = new List<byte>(256);
+                    int ch;
+                    while ((ch = sa.ReadByte()) >= 0) { line.Add((byte)ch); if (ch == '\n' || line.Count > 8192) break; }
+                    await sb.WriteAsync(line.ToArray(), _stop.Token);
+                    await sb.WriteAsync(Encoding.ASCII.GetBytes($"X-Afc-Token: {tok}\r\n"), _stop.Token);
+                }
                 await Task.WhenAny(sa.CopyToAsync(sb, _stop.Token), sb.CopyToAsync(sa, _stop.Token));
             }
             catch { }
@@ -184,6 +298,9 @@ public sealed class PhoneLink : IDisposable
         try
         {
             using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
+            // No Windows, um "porta inacessivel" vindo de qualquer rede (adaptadores virtuais respondem assim ao
+            // broadcast) derruba a leitura seguinte com erro; isto desliga esse comportamento.
+            try { udp.Client.IOControl(unchecked((int)0x9800000C), new byte[] { 0, 0, 0, 0 }, null); } catch { }
             var ask = Encoding.ASCII.GetBytes("AFINCCAM?");
             var targets = new HashSet<IPAddress> { IPAddress.Broadcast };
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -199,9 +316,14 @@ public sealed class PhoneLink : IDisposable
             foreach (var t in targets) { try { await udp.SendAsync(ask, ask.Length, new IPEndPoint(t, DiscoveryPort)); } catch { } }
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             cts.CancelAfter(800);
-            var r = await udp.ReceiveAsync(cts.Token);
-            var p = Encoding.ASCII.GetString(r.Buffer).Split(' ');
-            if (p.Length >= 2 && p[0] == "AFINCCAM!" && int.TryParse(p[1], out var port)) return $"{r.RemoteEndPoint.Address}:{port}";
+            while (true)                                    // ate o tempo acabar: ignora o que nao for a resposta do telefone
+            {
+                UdpReceiveResult r;
+                try { r = await udp.ReceiveAsync(cts.Token); }
+                catch (SocketException) { continue; }
+                var p = Encoding.ASCII.GetString(r.Buffer).Split(' ');
+                if (p.Length >= 2 && p[0] == "AFINCCAM!" && int.TryParse(p[1], out var port)) return $"{r.RemoteEndPoint.Address}:{port}";
+            }
         }
         catch { }
         return null;

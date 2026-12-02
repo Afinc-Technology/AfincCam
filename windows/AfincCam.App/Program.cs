@@ -80,6 +80,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Control _ui = new();
     private readonly Icon _icon = Program.MakeIcon();
     private PanelForm? _panel;
+    private bool _pairNotified;
 
     public TrayContext(bool startHidden, EventWaitHandle show)
     {
@@ -134,14 +135,23 @@ internal sealed class TrayContext : ApplicationContext
         if (host != null && !_camera.Active) _camera.Start();
         else if (host == null && _camera.Active) _camera.Stop();
 
-        string text = host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : "procurando o telefone…")
+        bool pairing = host == null && _link.NeedsPairing;
+        if (pairing && !_pairNotified)
+        {
+            // achou o telefone na rede, mas falta o codigo: abre o painel ja na tela de digitar
+            _pairNotified = true;
+            ShowPanel();
+        }
+        else if (!pairing) _pairNotified = false;
+
+        string text = pairing ? "telefone na rede: digite o código no painel" : host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : "procurando o telefone…")
             : !_camera.Active ? (_camera.Error ?? "câmera parada")
             : _decoder.Error != null ? "erro: " + _decoder.Error
             : (_feeder.InUse ? "câmera em uso" : "câmera pronta") + " · " + _link.Mode;
         _status.Text = text;
         string tip = "Afinc Cam — " + text;
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
-        _panel?.SetPhone(host);
+        _panel?.SetState(host, pairing);
         _scrOff.Enabled = _scrOn.Enabled = _link.UsbSeen;
         // so decodifica enquanto algum programa esta usando a camera
         _decoder.Set(host != null && _feeder.Wanted ? host : null);
@@ -165,7 +175,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_panel == null || _panel.IsDisposed)
         {
-            _panel = new PanelForm(_icon, _link.Host);
+            _panel = new PanelForm(_icon, _link.Host, _link.NeedsPairing);
+            _panel.PairRequested += async pin => { var (ok, locked) = await _link.Pair(pin); if (!ok) _panel?.PairFailed(locked); };
             _panel.ScreenRequested += on => _ = _link.Screen(on);
         }
         _panel.Show();
@@ -199,10 +210,32 @@ internal sealed class PanelForm : Form
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     /// <summary>O painel pediu para apagar (false) ou acender (true) a tela do telefone.</summary>
     public event Action<bool>? ScreenRequested;
-    private bool _ready;
+    /// <summary>O usuario digitou o codigo de pareamento.</summary>
+    public event Action<string>? PairRequested;
+    private const string PairKey = "#parear";
+    private const string PairPage = """
+        <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#A9A9B0;font:14px/1.5 'Segoe UI',sans-serif">
+        <main style="width:300px"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
+        Telefone encontrado na rede.<br>Digite o código de 6 dígitos que aparece na tela dele.
+        <form id="f"><input id="p" inputmode="numeric" maxlength="6" autocomplete="off" autofocus style="width:100%;box-sizing:border-box;margin:14px 0 10px;padding:11px 12px;
+          background:transparent;color:#fff;border:1px solid #36363C;border-radius:5px;font:500 24px Consolas,monospace;letter-spacing:.3em;text-align:center;outline:none">
+        <button style="width:100%;padding:10px;background:#F2F2F3;color:#0B0B0C;border:0;border-radius:5px;font:600 13px 'Segoe UI',sans-serif;cursor:pointer">Conectar</button></form>
+        <div id="m" style="min-height:20px;margin-top:10px;font-size:12px;color:#D8443A"></div>
+        <div style="margin-top:14px;font-size:12px;color:#6C6C74">Pelo cabo USB não precisa de código.</div></main>
+        <script>
+        const m = document.getElementById('m');
+        document.getElementById('f').addEventListener('submit', e => { e.preventDefault();
+          const pin = document.getElementById('p').value.replace(/\D/g, '');
+          if (pin.length !== 6) { m.textContent = 'São 6 dígitos.'; return; }
+          m.style.color = '#A9A9B0'; m.textContent = 'Conectando…';
+          chrome.webview.postMessage({cmd: 'pair', pin}); });
+        function pairFailed(locked) { m.style.color = '#D8443A'; m.textContent = locked ? 'Muitas tentativas. Espere um minuto.' : 'Código incorreto.'; }
+        </script></body></html>
+        """;
+    private bool _ready, _pairing;
     private string? _host, _shown = "?";
 
-    public PanelForm(Icon icon, string? host)
+    public PanelForm(Icon icon, string? host, bool pairing)
     {
         Text = "Afinc Cam";
         Icon = icon;
@@ -212,7 +245,7 @@ internal sealed class PanelForm : Form
         Size = new Size(Math.Min(460, area.Width), Math.Min(940, area.Height));
         Location = new Point(area.Right - Width, area.Top + (area.Height - Height) / 2);
         Controls.Add(_web);
-        _host = host;
+        _host = host; _pairing = pairing;
         Load += async (_, _) =>
         {
             try
@@ -227,8 +260,9 @@ internal sealed class PanelForm : Form
                     {
                         using var doc = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
                         var m = doc.RootElement;
-                        if (m.ValueKind == System.Text.Json.JsonValueKind.Object && m.TryGetProperty("cmd", out var c) && c.GetString() == "screen")
-                            ScreenRequested?.Invoke(m.GetProperty("on").GetBoolean());
+                        if (m.ValueKind != System.Text.Json.JsonValueKind.Object || !m.TryGetProperty("cmd", out var c)) return;
+                        if (c.GetString() == "screen") ScreenRequested?.Invoke(m.GetProperty("on").GetBoolean());
+                        else if (c.GetString() == "pair") PairRequested?.Invoke(m.GetProperty("pin").GetString() ?? "");
                     }
                     catch { }
                 };
@@ -243,17 +277,24 @@ internal sealed class PanelForm : Form
     }
 
     /// <summary>Endereco atual do telefone (ou null). O painel acompanha: USB, Wi-Fi ou a tela de espera.</summary>
-    public void SetPhone(string? host)
+    public void SetState(string? host, bool pairing)
     {
-        _host = host;
+        _host = host; _pairing = pairing;
         Apply();
+    }
+
+    /// <summary>O telefone recusou o codigo.</summary>
+    public void PairFailed(bool locked)
+    {
+        try { if (_ready && _shown == PairKey) _ = _web.CoreWebView2.ExecuteScriptAsync($"pairFailed({(locked ? "true" : "false")})"); } catch { }
     }
 
     private void Apply()
     {
-        if (!_ready || _host == _shown) return;
-        _shown = _host;
+        var key = _host ?? (_pairing ? PairKey : null);
+        if (!_ready || key == _shown) return;
+        _shown = key;
         if (_host != null) _web.CoreWebView2.Navigate($"http://{_host}/dock");
-        else _web.NavigateToString(Offline);
+        else _web.NavigateToString(_pairing ? PairPage : Offline);
     }
 }

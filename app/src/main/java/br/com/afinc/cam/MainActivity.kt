@@ -98,6 +98,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     private lateinit var tc: TextView
     private lateinit var lockView: TextView
     private lateinit var standbyView: TextView
+    private lateinit var pairView: TextView
     private val h = Handler(Looper.getMainLooper())
     private val ui by lazy { getSharedPreferences("afinccam_ui", Context.MODE_PRIVATE) }
 
@@ -247,6 +248,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
             setOnLongClickListener { visibility = View.GONE; true }
         }
         root.addView(lockView, FrameLayout.LayoutParams(-1, -1))
+        // aparece sozinho quando um computador da rede pede para conectar
+        pairView = label("", 15f, Color.WHITE, bold = true, mono = true).apply {
+            gravity = Gravity.CENTER; setPadding(dpi(18), dpi(10), dpi(18), dpi(10))
+            background = round(Color.argb(235, 11, 11, 12), 6f, blueL); visibility = View.GONE
+        }
+        root.addView(pairView, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dpi(64) })
         standbyView = label("monitor desligado\n\ntoque para ligar", 14f, gray).apply {
             maxLines = 4; gravity = Gravity.CENTER
             setBackgroundColor(ink); visibility = View.GONE; isClickable = true
@@ -300,6 +307,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         toolRow.removeAllViews()
         fun toggle(name: String, key: String, get: () -> Boolean, set: (Boolean) -> Unit) =
             toolRow.addView(tool(name, get()) { set(!get()); ui.edit().putBoolean(key, get()).apply(); applyAssists(); buildTools() })
+        toolRow.addView(tool("CONEXÃO", false) { selectParam(if (param == "conn") null else "conn") })
         toolRow.addView(tool("PRESETS", false) { selectParam(if (param == "presets") null else "presets") })
         toggle("ZEBRA", "zebra", { zebra }, { zebra = it })
         toggle("FOCO", "peaking", { peaking }, { peaking = it })
@@ -380,7 +388,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         if (wheel.busy()) return
         val s = sv.snapshot(); val caps = sv.capsJson()
         val man = s.optBoolean("aeManual"); val fps = s.optInt("fps", 30)
-        val sig = "$k|$s|$shMode|${sv.currentLensId()}|${sv.presetNames()}|${sv.lutNames()}"
+        val sig = "$k|$s|$shMode|${sv.currentLensId()}|${sv.presetNames()}|${sv.lutNames()}|${sv.pairPin()}${sv.pairedCount()}"
         if (sig == stripSig) return
         stripSig = sig
         presetRow.removeAllViews()
@@ -479,6 +487,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                     chip(preset("H.265", h265) { sv.uiSet("recCodec", "h265"); later(900) })
                 }
                 chip(label("  grava a ${sv.bitrateKbps() / 1000} Mb/s", 11f, gray))
+            }
+            "conn" -> {
+                chip(label("CÓDIGO  " + sv.pairPin().chunked(3).joinToString(" ") + "  ", 17f, Color.WHITE, bold = true, mono = true))
+                chip(label("pedido uma vez a cada computador na rede (" + sv.pairedCount() + " pareado" + (if (sv.pairedCount() == 1) "" else "s") + ") · pelo cabo USB não precisa   ", 11f, gray))
+                chip(preset("NOVO CÓDIGO", false) { confirm("Gerar um código novo? Os computadores pareados pela rede terão de parear de novo.") { sv.resetPairing(); later(250) } }
+                    .apply { setTextColor(Color.rgb(255, 120, 105)) })
             }
             "presets" -> {
                 chip(preset("+ SALVAR", false, color = ink3) { askPresetName() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })
@@ -793,6 +807,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 tc.setTextColor(if (rec) Color.rgb(255, 120, 105) else Color.WHITE)
                 sv.engineOrNull()?.let { buildLensButtons(sv, it) }
                 sv.snapshot().let { if ("${it.optBoolean("stab")}${it.optBoolean("micLive")}" != toolSig) buildTools() }
+                val asked = sv.pairAsked()
+                if (asked) pairView.text = "CÓDIGO PARA CONECTAR   " + sv.pairPin().chunked(3).joinToString(" ")
+                pairView.visibility = if (asked) View.VISIBLE else View.GONE
                 if (!wheel.busy()) { updateHud(); if (param != null) buildStrip() }
                 overlay.invalidate()
             }

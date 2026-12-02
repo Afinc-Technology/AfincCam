@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 
 /** Uma conexao WebSocket. A escrita roda em thread propria para o encoder nunca bloquear na rede. */
 class WsClient(private val sock: Socket, val path: String) {
+    val local: Boolean = sock.inetAddress.isLoopbackAddress
     private val out = BufferedOutputStream(sock.getOutputStream(), 1 shl 16)
     private val q = LinkedBlockingDeque<Array<ByteArray>>()
     @Volatile var open = true
@@ -68,7 +69,8 @@ class Server(
     private val assets: AssetManager,
     private val onText: (WsClient, String) -> Unit,
     private val onJoin: (WsClient) -> Unit,
-    private val httpJson: (String) -> String?
+    private val httpJson: (String) -> String?,
+    private val auth: Auth
 ) {
     /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
     @Volatile var screenJpeg: (() -> ByteArray?)? = null
@@ -135,6 +137,9 @@ class Server(
         return wantKey
     }
 
+    /** Derruba quem esta conectado pela rede (o pareamento foi refeito). Quem vem pelo cabo fica. */
+    fun dropRemote() { for (c in streams + controls) if (!c.local) c.close() }
+
     /** Audio ao vivo (PCM). So para quem ja esta recebendo video e nao esta atrasado. */
     fun audio(payload: ByteArray) {
         for (c in streams) if (c.open && !c.needKey && c.queued() <= 6) c.sendBin(payload)
@@ -174,12 +179,39 @@ class Server(
             val parts = first.split(" ")
             if (parts.size < 2) return
             val path = parts[1].substringBefore('?')
+            val query = parts[1].substringAfter('?', "")
             val headers = HashMap<String, String>()
             while (true) {
                 val l = readLine(ins) ?: break
                 if (l.isEmpty()) break
                 val i = l.indexOf(':')
                 if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
+            }
+            // Pelo cabo (tunel adb) a conexao chega como local e entra direto. Pela rede, precisa da chave do
+            // pareamento: cabecalho X-Afc-Token (o Afinc Cam do PC), cookie "afc" (navegador) ou ?k= na URL.
+            val token = headers["x-afc-token"]
+                ?: headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("afc=") }?.substring(4)
+                ?: query.split('&').firstOrNull { it.startsWith("k=") }?.substring(2)
+            val allowed = sock.inetAddress.isLoopbackAddress || auth.ok(token)
+            if (path == "/hello") {
+                if (!allowed) auth.askedAt = System.currentTimeMillis()
+                send(sock, 200, "application/json; charset=utf-8",
+                    ("{\"app\":\"Afinc Cam\",\"id\":\"" + auth.deviceId + "\",\"paired\":" + allowed + "}").toByteArray())
+                return
+            }
+            if (path == "/pair") {
+                val t = auth.pair(query.split('&').firstOrNull { it.startsWith("pin=") }?.substring(4) ?: "")
+                if (t != null) send(sock, 200, "application/json; charset=utf-8", ("{\"ok\":true,\"token\":\"" + t + "\"}").toByteArray(),
+                    "Set-Cookie: afc=" + t + "; Max-Age=31536000; Path=/; SameSite=Lax; HttpOnly\r\n")
+                else send(sock, 403, "application/json; charset=utf-8", ("{\"ok\":false,\"locked\":" + auth.locked() + "}").toByteArray())
+                return
+            }
+            if (!allowed) {
+                auth.askedAt = System.currentTimeMillis()
+                val page = headers["upgrade"] == null && path in setOf("/", "/receiver", "/receiver.html", "/dock", "/control", "/control.html")
+                if (page) send(sock, 200, "text/html; charset=utf-8", assets.open("pair.html").use { it.readBytes() })
+                else send(sock, 401, "text/plain; charset=utf-8", "pareamento necessario".toByteArray())
+                return
             }
             if (headers["upgrade"]?.lowercase() == "websocket") {
                 val key = headers["sec-websocket-key"] ?: return
@@ -228,6 +260,15 @@ class Server(
                 9 -> c.sendPong(data)
             }
         }
+    }
+
+    private fun send(sock: Socket, code: Int, type: String, body: ByteArray, extra: String = "") {
+        val o = sock.getOutputStream()
+        val text = when (code) { 200 -> "OK"; 401 -> "Unauthorized"; 403 -> "Forbidden"; else -> "Not Found" }
+        o.write(("HTTP/1.1 " + code + " " + text + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.size + "\r\n" + extra +
+                "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+        o.write(body)
+        o.flush()
     }
 
     private fun serveHttp(sock: Socket, path: String) {

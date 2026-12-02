@@ -35,7 +35,8 @@ ficam num dock dentro dele. Só usa TCP, então funciona por cabo USB (`adb forw
 - Gravação local em MP4 (`Movies/AfincCam`), com áudio opcional do telefone. Pode ser o mesmo vídeo
   enviado ao OBS ou ter qualidade própria: 720p, 1080p ou 4K, com bitrate à parte, enquanto o OBS
   continua recebendo a transmissão leve.
-- Áudio do microfone do telefone no OBS, atrasado o mesmo tanto que o vídeo para ficar em sincronia.
+- Áudio do microfone do telefone no OBS, atrasado o mesmo tanto que o vídeo para ficar em sincronia. Toca por um
+  único reprodutor contínuo e é fechado quando o microfone é desligado.
 - Estabilização eletrônica, liga e desliga.
 - Gravação em H.264 ou H.265.
 - Perfil de imagem plano (curva logarítmica, aplicada pela própria câmera quando o aparelho permite) e LUTs 3D:
@@ -71,8 +72,8 @@ Um instalador único (`AfincCam-Setup.exe`) deixa tudo pronto no PC, sem termina
 2. Instale o app no telefone: pelo menu do ícone na bandeja (**Instalar o app no telefone**, com o cabo e a
    depuração USB ligada) ou copiando o `AfincCam.apk` para o telefone.
 3. Abra o Afinc Cam no telefone. O PC o encontra sozinho:
-   - por **Wi-Fi**, com os dois na mesma rede (não precisa configurar nada);
-   - por **USB**, com a depuração USB ligada.
+   - por **Wi-Fi**, com os dois na mesma rede: na primeira vez o PC pede o código de 6 dígitos que o telefone mostra;
+   - por **USB**, com a depuração USB ligada (sem código).
 
 O que o aplicativo faz:
 
@@ -144,7 +145,13 @@ Variáveis: `AFINCCAM_SOURCE` (nome da fonte no OBS), `AFINCCAM_OBS`, `AFINCCAM_
   ~470 ms com descartes, contra ~160 ms a 6–12 Mb/s. Para uso ao vivo, fique em 6–12 Mb/s.
 - O balanço de branco em Kelvin depende da calibração de cor que o sensor publica; sem ela, o app usa um
   ajuste relativo (mais frio/mais quente).
-- A conexão não tem senha nem criptografia: use por USB ou numa rede em que você confia.
+- Pela rede, só entra quem foi pareado: o telefone mostra um código de 6 dígitos, o computador o informa uma vez e
+  recebe uma chave própria (guardada cifrada no Windows). Cinco códigos errados travam as tentativas por um minuto;
+  **CONEXÃO → NOVO CÓDIGO** no telefone desfaz todos os pareamentos. Pelo cabo USB não há código.
+- O tráfego não é criptografado: o pareamento impede que outros controlem ou vejam a câmera, mas numa rede que você
+  não controla alguém ainda poderia escutar o vídeo. Nesse caso, prefira o cabo.
+- Por Wi-Fi, a fonte do OBS e o painel devem usar o endereço local do Afinc Cam para Windows
+  (`http://127.0.0.1:8080`); o navegador só libera o decodificador de vídeo em endereço local.
 - Se o OBS desligar a aceleração do navegador para a sua placa de vídeo, o custo de decodificação
   fica na CPU; o receiver já usa o caminho mais barato (`<video>`), mas 1080p pode pesar.
 - O áudio no OBS depende de a fonte de Navegador estar com **Controlar áudio via OBS** marcado
