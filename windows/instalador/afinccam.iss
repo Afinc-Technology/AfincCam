@@ -28,6 +28,7 @@ OutputBaseFilename=AfincCam-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\AfincCam.App\afinccam.ico
 UninstallDisplayName=Afinc Cam
 UninstallDisplayIcon={app}\app\AfincCam.exe
 CloseApplications=no

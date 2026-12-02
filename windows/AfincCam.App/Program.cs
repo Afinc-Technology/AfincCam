@@ -20,8 +20,10 @@ internal static class Program
         Application.Run(new TrayContext(startHidden: args.Contains("--tray"), show));
     }
 
+    /// <summary>O icone do proprio executavel (afinccam.ico); o desenho abaixo so entra se ele nao puder ser lido.</summary>
     public static Icon MakeIcon()
     {
+        try { var exe = Environment.ProcessPath; if (exe != null) { var i = Icon.ExtractAssociatedIcon(exe); if (i != null) return i; } } catch { }
         using var bmp = new Bitmap(64, 64);
         using (var g = Graphics.FromImage(bmp))
         {
