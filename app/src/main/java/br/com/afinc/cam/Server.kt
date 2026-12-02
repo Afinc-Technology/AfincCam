@@ -1,0 +1,236 @@
+package br.com.afinc.cam
+
+import android.content.res.AssetManager
+import android.util.Base64
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingDeque
+import kotlin.concurrent.thread
+
+/** Uma conexao WebSocket. A escrita roda em thread propria para o encoder nunca bloquear na rede. */
+class WsClient(private val sock: Socket, val path: String) {
+    private val out = BufferedOutputStream(sock.getOutputStream(), 1 shl 16)
+    private val q = LinkedBlockingDeque<Array<ByteArray>>()
+    @Volatile var open = true
+    @Volatile var needKey = true
+
+    init { thread(name = "ws-writer", isDaemon = true) { writer() } }
+
+    private fun writer() {
+        try {
+            while (open) {
+                val m = q.take()
+                for (b in m) out.write(b)
+                if (q.isEmpty()) out.flush()
+            }
+        } catch (_: Exception) {
+        } finally { close() }
+    }
+
+    fun queued() = q.size
+    fun clear() = q.clear()
+    fun sendBin(p: ByteArray) = enqueue(0x82, p)
+    fun sendText(s: String) = enqueue(0x81, s.toByteArray())
+    fun sendPong(p: ByteArray) = enqueue(0x8A, p)
+
+    private fun enqueue(op: Int, p: ByteArray) {
+        if (open) q.offer(arrayOf(header(op, p.size), p))
+    }
+
+    private fun header(op: Int, len: Int): ByteArray = when {
+        len < 126 -> byteArrayOf(op.toByte(), len.toByte())
+        len < 65536 -> byteArrayOf(op.toByte(), 126.toByte(), (len shr 8).toByte(), len.toByte())
+        else -> ByteArray(10).also { b ->
+            b[0] = op.toByte(); b[1] = 127.toByte()
+            for (i in 0..7) b[9 - i] = (len.toLong() shr (8 * i)).toByte()
+        }
+    }
+
+    fun close() {
+        if (!open) return
+        open = false
+        try { sock.close() } catch (_: Exception) {}
+        q.offer(arrayOf())
+    }
+}
+
+/** HTTP estatico + WebSocket (/stream = video, /control = comandos) na mesma porta, so TCP. */
+class Server(
+    private val port: Int,
+    private val assets: AssetManager,
+    private val onText: (WsClient, String) -> Unit,
+    private val onJoin: (WsClient) -> Unit,
+    private val httpJson: (String) -> String?
+) {
+    /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
+    @Volatile var screenJpeg: (() -> ByteArray?)? = null
+    val streams = CopyOnWriteArrayList<WsClient>()
+    val controls = CopyOnWriteArrayList<WsClient>()
+    private var ss: ServerSocket? = null
+    @Volatile private var running = false
+
+    fun start() {
+        running = true
+        val s = ServerSocket()
+        s.reuseAddress = true
+        s.bind(InetSocketAddress(port))
+        ss = s
+        thread(name = "srv-accept", isDaemon = true) {
+            while (running) {
+                try {
+                    val c = s.accept()
+                    thread(name = "srv-conn", isDaemon = true) { handle(c) }
+                } catch (_: Exception) { if (running) Thread.sleep(100) }
+            }
+        }
+    }
+
+    fun stop() {
+        running = false
+        try { ss?.close() } catch (_: Exception) {}
+        (streams + controls).forEach { it.close() }
+    }
+
+    /** Envia um quadro. Devolve true se algum cliente precisa de keyframe. */
+    fun video(payload: ByteArray, isKey: Boolean): Boolean {
+        var wantKey = false
+        for (c in streams) {
+            if (!c.open) { streams.remove(c); continue }
+            if (c.queued() > 6) { c.clear(); c.needKey = true }
+            if (c.needKey && !isKey) { wantKey = true; continue }
+            c.needKey = false
+            c.sendBin(payload)
+        }
+        return wantKey
+    }
+
+    /** Audio ao vivo (PCM). So para quem ja esta recebendo video e nao esta atrasado. */
+    fun audio(payload: ByteArray) {
+        for (c in streams) if (c.open && !c.needKey && c.queued() <= 6) c.sendBin(payload)
+    }
+
+    fun broadcast(text: String) {
+        for (c in controls) if (c.open) c.sendText(text) else controls.remove(c)
+        for (c in streams) if (c.open) c.sendText(text)
+    }
+
+    private fun readLine(ins: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = ins.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(b.toChar())
+            if (sb.length > 8192) return null
+        }
+    }
+
+    private fun readFully(ins: InputStream, buf: ByteArray) {
+        var o = 0
+        while (o < buf.size) {
+            val n = ins.read(buf, o, buf.size - o)
+            if (n < 0) throw java.io.EOFException()
+            o += n
+        }
+    }
+
+    private fun handle(sock: Socket) {
+        var client: WsClient? = null
+        try {
+            sock.tcpNoDelay = true
+            val ins = BufferedInputStream(sock.getInputStream())
+            val first = readLine(ins) ?: return
+            val parts = first.split(" ")
+            if (parts.size < 2) return
+            val path = parts[1].substringBefore('?')
+            val headers = HashMap<String, String>()
+            while (true) {
+                val l = readLine(ins) ?: break
+                if (l.isEmpty()) break
+                val i = l.indexOf(':')
+                if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
+            }
+            if (headers["upgrade"]?.lowercase() == "websocket") {
+                val key = headers["sec-websocket-key"] ?: return
+                val acc = Base64.encodeToString(
+                    MessageDigest.getInstance("SHA-1")
+                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
+                    Base64.NO_WRAP
+                )
+                val o = sock.getOutputStream()
+                o.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                        "Sec-WebSocket-Accept: $acc\r\n\r\n").toByteArray())
+                o.flush()
+                val c = WsClient(sock, path)
+                client = c
+                if (path.startsWith("/stream")) streams.add(c) else controls.add(c)
+                onJoin(c)
+                readLoop(c, ins)
+            } else {
+                serveHttp(sock, path)
+            }
+        } catch (_: Exception) {
+        } finally {
+            client?.let { it.close(); streams.remove(it); controls.remove(it) }
+            try { sock.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun readLoop(c: WsClient, ins: InputStream) {
+        while (c.open) {
+            val b0 = ins.read(); if (b0 < 0) break
+            val b1 = ins.read(); if (b1 < 0) break
+            val op = b0 and 0x0f
+            val masked = (b1 and 0x80) != 0
+            var len = (b1 and 0x7f).toLong()
+            if (len == 126L) len = ((ins.read() shl 8) or ins.read()).toLong()
+            else if (len == 127L) { len = 0; repeat(8) { len = (len shl 8) or ins.read().toLong() } }
+            if (len < 0 || len > 1_000_000) break
+            val mask = ByteArray(4)
+            if (masked) readFully(ins, mask)
+            val data = ByteArray(len.toInt())
+            readFully(ins, data)
+            if (masked) for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
+            when (op) {
+                1 -> try { onText(c, String(data)) } catch (_: Exception) {}
+                8 -> return
+                9 -> c.sendPong(data)
+            }
+        }
+    }
+
+    private fun serveHttp(sock: Socket, path: String) {
+        val asset = when (path) {
+            "/", "/receiver", "/receiver.html" -> "receiver.html"
+            "/dock", "/control", "/control.html" -> "control.html"
+            else -> null
+        }
+        val body: ByteArray?
+        val type: String
+        if (asset != null) {
+            body = assets.open(asset).use { it.readBytes() }
+            type = "text/html; charset=utf-8"
+        } else if (path == "/screen.jpg") {
+            body = try { screenJpeg?.invoke() } catch (_: Exception) { null }
+            type = "image/jpeg"
+        } else {
+            body = httpJson(path)?.toByteArray()
+            type = "application/json; charset=utf-8"
+        }
+        val o = sock.getOutputStream()
+        if (body == null) {
+            o.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        } else {
+            o.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
+                    "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").toByteArray())
+            o.write(body)
+        }
+        o.flush()
+    }
+}

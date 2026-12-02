@@ -1,0 +1,20 @@
+.gradle/
+build/
+app/build/
+local.properties
+build.log
+*.apk
+*.aab
+*.keystore
+*.jks
+.idea/
+*.iml
+.DS_Store
+
+# camera do Windows (.NET)
+tools/wincam/bin/
+tools/wincam/obj/
+
+# Afinc Cam para Windows (.NET)
+windows/**/bin/
+windows/**/obj/

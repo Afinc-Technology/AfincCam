@@ -1,0 +1,164 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Afinc Cam</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
+canvas,video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#d{position:absolute;left:8px;top:8px;font:13px Consolas,monospace;color:#2AD0B4;background:rgba(0,0,0,.65);padding:4px 8px;border-radius:6px;display:none;white-space:pre}
+</style></head><body>
+<canvas id="c"></canvas><video id="v" muted autoplay playsinline style="display:none"></video><div id="d"></div>
+<script>
+// Receptor de baixa latencia: WebSocket (TCP) -> WebCodecs -> canvas. Nenhum buffer: cada quadro e
+// decodificado e desenhado assim que chega; se a fila crescer, descarta ate o proximo keyframe.
+// ?fit=cover|contain  ?debug=1
+const Q = new URLSearchParams(location.search);
+const cv = document.getElementById('c'), dbg = document.getElementById('d');
+// Modo de desenho (?r=): cpu = canvas 2D em CPU pura | video = elemento <video> nativo | bmp = bitmap direto | gpu = canvas padrao
+const MODE = Q.get('r') || (typeof MediaStreamTrackGenerator !== 'undefined' ? 'video' : 'bmp');
+const HOST = Q.get('host') || location.host;
+const NOSTATS = Q.get('nostats') === '1';
+const vd = document.getElementById('v');
+let ctx = null, bmp = null, writer = null;
+if (MODE === 'video') {
+  const gen = new MediaStreamTrackGenerator({kind: 'video'});
+  writer = gen.writable.getWriter();
+  vd.srcObject = new MediaStream([gen]); vd.style.display = 'block'; cv.style.display = 'none';
+  vd.play().catch(() => {});
+  // latencia ate o quadro ser entregue ao compositor (pintura)
+  const onPres = (t, md) => {
+    let ts = md.mediaTime * 1000;
+    if (!(Math.abs(ts - lastTs) < 10000)) ts = lastTs;
+    if (ts) { presSum += performance.timeOrigin + (md.expectedDisplayTime || t) + offset - ts; nP++; }
+    vd.requestVideoFrameCallback(onPres);
+  };
+  vd.requestVideoFrameCallback(onPres);
+} else if (MODE === 'bmp') bmp = cv.getContext('bitmaprenderer');
+else if (MODE === 'gpu') ctx = cv.getContext('2d', {alpha: true, desynchronized: true});
+else ctx = cv.getContext('2d', {alpha: false, willReadFrequently: true});
+if (Q.get('fit')) { cv.style.objectFit = Q.get('fit'); vd.style.objectFit = Q.get('fit'); }
+if (Q.get('debug') === '1') dbg.style.display = 'block';
+
+let ws = null, dec = null, codec = '', waitKey = true, rot = 90, mirror = false;
+let offset = 0, bestRtt = 1e9, lastFrameAt = 0;
+let nF = 0, latSum = 0, latMax = 0, drops = 0, cleared = true;
+let nA = 0, arrSum = 0, decSum = 0, drawSum = 0, cw = 0, ch = 0, lastTs = 0, presSum = 0, nP = 0; const sent = new Map();
+
+const now = () => performance.timeOrigin + performance.now();
+
+function spsCodec(u8) {
+  for (let i = 0; i + 6 < u8.length && i < 256; i++) {
+    if (u8[i] === 0 && u8[i+1] === 0 && (u8[i+2] === 1 || (u8[i+2] === 0 && u8[i+3] === 1))) {
+      const j = i + (u8[i+2] === 1 ? 3 : 4);
+      if ((u8[j] & 0x1f) === 7)
+        return 'avc1.' + [u8[j+1], u8[j+2], u8[j+3]].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return null;
+}
+
+function askKey() { try { ws && ws.readyState === 1 && ws.send('{"t":"idr"}'); } catch (e) {} }
+
+function makeDecoder(c) {
+  try { if (dec && dec.state !== 'closed') dec.close(); } catch (e) {}
+  dec = new VideoDecoder({
+    output: onFrame,
+    error: e => { codec = ''; waitKey = true; askKey(); }
+  });
+  dec.configure({codec: c, optimizeForLatency: true});
+  codec = c;
+}
+
+function onFrame(f) {
+  const w = f.displayWidth, h = f.displayHeight;
+  const t0 = performance.now();
+  const ts0 = sent.get(f.timestamp); if (ts0 !== undefined) { decSum += t0 - ts0; sent.delete(f.timestamp); }
+  const lat = now() + offset - f.timestamp / 1000;
+  if (writer) { cw = w; ch = h; lastTs = f.timestamp / 1000; writer.write(f).catch(() => {}); }
+  else if (bmp) {
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    createImageBitmap(f).then(b => { bmp.transferFromImageBitmap(b); f.close(); }, () => f.close());
+  } else {
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    ctx.drawImage(f, 0, 0);
+    f.close();
+  }
+  drawSum += performance.now() - t0;
+  nF++; latSum += lat; if (lat > latMax) latMax = lat;
+  lastFrameAt = performance.now(); cleared = false;
+}
+
+// Audio do telefone (PCM 16 bits mono 48 kHz, blocos de 20 ms). Toca atrasado o mesmo tanto que o video,
+// para a boca e o som baterem; o OBS captura pelo "Controlar audio via OBS" da fonte.
+let actx = null, nextT = 0, vLat = 150;
+function onAudio(buf, wall) {
+  try {
+    if (!actx) actx = new AudioContext({sampleRate: 48000, latencyHint: 'interactive'});
+    if (actx.state === 'suspended') actx.resume();
+    const dv = new DataView(buf, 9), n = dv.byteLength >> 1;
+    const ab = actx.createBuffer(1, n, 48000), ch0 = ab.getChannelData(0);
+    for (let i = 0; i < n; i++) ch0[i] = dv.getInt16(i * 2, true) / 32768;
+    const src = actx.createBufferSource(); src.buffer = ab; src.connect(actx.destination);
+    const age = (now() + offset - wall) / 1000;                       // quanto tempo o bloco ja tem
+    const want = actx.currentTime + Math.max(0.03, Math.max(60, vLat) / 1000 - age);
+    if (Math.abs(want - nextT) > 0.06 || nextT < actx.currentTime + 0.005) nextT = want;   // perdeu o passo: realinha
+    src.start(nextT); nextT += n / 48000;
+  } catch (e) {}
+}
+
+function onBinary(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 10) return;
+  const type = u8[0];
+  const ts = Number(new DataView(buf).getBigInt64(1));
+  if (type === 3) { onAudio(buf, ts); return; }
+  const data = u8.subarray(9);
+  if (type === 1) {
+    const c = spsCodec(data);
+    if (c && (c !== codec || !dec || dec.state !== 'configured')) makeDecoder(c);
+    waitKey = false;
+  } else if (waitKey) { return; }
+  if (!dec || dec.state !== 'configured') return;
+  // so descarta se a fila realmente empacar; rajadas curtas de 2-3 quadros sao normais
+  if (dec.decodeQueueSize > 8 && type !== 1) { drops++; waitKey = true; askKey(); return; }
+  nA++; arrSum += now() + offset - ts;
+  if (sent.size > 60) sent.clear();
+  sent.set(ts * 1000, performance.now());
+  try { dec.decode(new EncodedVideoChunk({type: type === 1 ? 'key' : 'delta', timestamp: ts * 1000, data})); }
+  catch (e) { waitKey = true; askKey(); }
+}
+
+function onText(s) {
+  let j; try { j = JSON.parse(s); } catch (e) { return; }
+  if (j.t === 'pong') {
+    const t = now(), rtt = t - j.c;
+    if (rtt <= bestRtt + 1) { bestRtt = Math.min(bestRtt, rtt); offset = j.s - (j.c + rtt / 2); }
+  } else if (j.t === 'state' || j.t === 'live') {
+    const l = j.t === 'state' ? j.live : j;
+    if (l && typeof l.rot === 'number') { rot = l.rot; mirror = !!l.mirror; }
+  }
+}
+
+function connect() {
+  ws = new WebSocket('ws://' + HOST + '/stream');
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { waitKey = true; bestRtt = 1e9; ping(); };
+  ws.onmessage = e => (typeof e.data === 'string') ? onText(e.data) : onBinary(e.data);
+  ws.onclose = () => { ws = null; setTimeout(connect, 800); };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+function ping() { try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'ping', c: now()})); } catch (e) {} }
+
+setInterval(ping, 2000);
+setInterval(() => {
+  const lat = nF ? latSum / nF : 0;
+  const r1 = (a, n) => n ? Math.round(a / n * 10) / 10 : 0;
+  const st = {t: 'stats', arr: Math.round(nA ? arrSum / nA : 0), dec: r1(decSum, nF), draw: r1(drawSum, nF), pres: nP ? Math.round(presSum / nP) : 0, presFps: nP, lat: Math.round(lat), latMax: Math.round(latMax), fps: nF, drops, rtt: Math.round(bestRtt * 10) / 10,
+              q: dec && dec.state === 'configured' ? dec.decodeQueueSize : -1, w: cw || cv.width, h: ch || cv.height, codec, mode: MODE};
+  if (st.pres || st.lat) vLat = vLat * 0.7 + (st.pres || st.lat) * 0.3;
+  try { NOSTATS || (ws && ws.readyState === 1 && ws.send(JSON.stringify(st))); } catch (e) {}
+  if (dbg.style.display === 'block')
+    dbg.textContent = `lat ${st.lat} ms (max ${st.latMax})  ${st.fps} fps  drops ${drops}\nrtt ${st.rtt} ms  fila ${st.q}  ${st.w}x${st.h}  ${codec}`;
+  nF = 0; latSum = 0; latMax = 0; nA = 0; arrSum = 0; decSum = 0; drawSum = 0; presSum = 0; nP = 0;
+  if (!cleared && ctx && performance.now() - lastFrameAt > 3000) { ctx.clearRect(0, 0, cv.width, cv.height); cleared = true; }
+}, 1000);
+
+connect();
+</script></body></html>

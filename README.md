@@ -1,0 +1,148 @@
+# Afinc Cam
+
+Transforma um telefone Android na câmera do OBS, com baixa latência, controles de câmera profissional
+e gravação local. Gratuito e de código aberto, feito pela [Afinc Technology](https://www.afinc.com.br/).
+
+```
+Telefone                                              PC
+Camera2 → OpenGL → H.264 (hardware) → :8080  ── USB ou Wi-Fi ──►  OBS
+          │                                                       ├ fonte de Navegador  /receiver
+          └ monitor na tela do telefone                           └ dock de Navegador   /dock
+```
+
+Não instala plugin nem driver no PC: o OBS recebe a imagem por uma fonte de Navegador e os controles
+ficam num dock dentro dele. Só usa TCP, então funciona por cabo USB (`adb forward`) ou pela rede local.
+
+## O que faz
+
+**No OBS**
+- Vídeo em H.264 por hardware, sem buffer em nenhuma etapa, com medição de latência ao vivo.
+- Dock de controles: lente, zoom, exposição (automática ou ISO/obturador), balanço de branco, foco,
+  flash, cor, nitidez, resolução, fps e bitrate.
+- Desfoque de fundo feito no telefone (segmentação por IA), liga e desliga sem mexer no OBS.
+- Presets de câmera salvos no telefone.
+
+**No telefone**
+- Controles manuais na tela: ISO, obturador (velocidade, ângulo ou presets anti-flicker de 50/60 Hz),
+  compensação de exposição, balanço de branco em Kelvin com matiz, foco, zoom e travas de exposição e de branco.
+- Cada controle abre uma roleta na borda direita, com vibração a cada valor; foco por toque, com trava no
+  toque longo.
+- Presets salvos no próprio telefone (os mesmos do dock) e reset dos controles de imagem.
+- Cabeçalho com timecode, espaço livre (e o tempo de gravação que ele comporta) e bateria.
+- Monitor ao vivo em tela cheia com ferramentas de enquadramento e foco: grade de terços, guias de proporção
+  (16:9, 9:16, 1:1, 4:5), áreas seguras, nível de horizonte, focus peaking, zebra, false color, histograma e medidor de áudio.
+- Foco e exposição por toque, toque duplo volta ao foco contínuo, pinça dá zoom.
+- Gravação local em MP4 (`Movies/AfincCam`), com áudio opcional do telefone. Pode ser o mesmo vídeo
+  enviado ao OBS ou ter qualidade própria: 720p, 1080p ou 4K, com bitrate à parte, enquanto o OBS
+  continua recebendo a transmissão leve.
+- Áudio do microfone do telefone no OBS, atrasado o mesmo tanto que o vídeo para ficar em sincronia.
+- Estabilização eletrônica, liga e desliga.
+- Gravação em H.264 ou H.265.
+- Perfil de imagem plano (curva logarítmica, aplicada pela própria câmera quando o aparelho permite) e LUTs 3D:
+  uma Rec.709 embutida e arquivos `.cube` importados pelo telefone ou pelo dock. A LUT aparece no monitor e,
+  se pedido, também na transmissão e na gravação.
+- Trava de toque e desligamento da tela para sessões longas.
+
+**Câmeras de acordo com o aparelho.** As lentes são descobertas em tempo de execução (principal,
+ultrawide, tele, macro, frontal), inclusive as que o fabricante não anuncia na lista pública.
+A imagem acompanha a orientação do telefone: em pé transmite vertical, deitado transmite horizontal.
+
+## Como usar
+
+1. Instale o APK no telefone (veja [Compilar](#compilar)) e abra o app; permita câmera e microfone.
+2. Ligue o telefone ao PC:
+   - **USB:** ative a depuração USB e rode `adb forward tcp:8080 tcp:8080`.
+   - **Wi-Fi:** use o endereço que o app mostra, no lugar de `127.0.0.1`.
+3. No OBS, adicione uma fonte de **Navegador** com a URL `http://127.0.0.1:8080/receiver`.
+   Ou rode `node tools/obs-setup.mjs`, que cria a fonte "Afinc Cam" na cena atual.
+4. Para os controles: **Docks → Docks de navegador personalizados** → URL `http://127.0.0.1:8080/dock`.
+
+Para não repetir o passo 2 a cada conexão, deixe `node tools/cam-helper.mjs` rodando: ele refaz o túnel
+USB, abre o app no telefone, recarrega a fonte quando a câmera volta e ajusta o tamanho dela quando o
+telefone gira. O helper e o `obs-setup` falam com o OBS pelo servidor WebSocket dele
+(**Ferramentas → Configurações do servidor WebSocket**, porta 4455, sem autenticação).
+
+## Afinc Cam para Windows (sem OBS)
+
+A pasta `windows/` tem um aplicativo próprio para o PC, que não depende do OBS:
+
+- **Câmera "Afinc Cam"**: um driver de câmera virtual do Windows 11. Com o telefone conectado, qualquer programa
+  (Teams, Meet, Zoom, Câmera do Windows, o próprio OBS) lista a câmera **Afinc Cam**; ao desconectar, ela some.
+- **Painel**: os mesmos controles do dock, em janela própria, com ícone na bandeja.
+
+Instalar: `windows\instalar.cmd` (compila, pede permissão de administrador para registrar o driver e instala em
+`C:\Program Files\AfincCam`). Remover: `windows\instalar.cmd -Remover`.
+
+- Precisa de Windows 11, .NET 10 e ffmpeg no PATH. O túnel USB continua sendo o do `cam-helper` (`adb forward`),
+  que também sobe o aplicativo na bandeja.
+- O vídeo só é decodificado enquanto algum programa está usando a câmera; parado, o custo é zero.
+- A câmera é fixa em 1280×720 a 30 fps, só vídeo; imagem em pé ganha faixas pretas nos lados. Os primeiros
+  instantes depois de abrir a câmera saem pretos, até a decodificação começar.
+- O driver é baseado no exemplo [VCamNetSample](https://github.com/smourier/VCamNetSample) (MIT), de Simon Mourier.
+
+Sem instalar o aplicativo, `tools\wincam.cmd` continua disponível: ele alimenta a câmera virtual do OBS
+("OBS Virtual Camera"), o que exige o OBS instalado e impede o "Iniciar câmera virtual" dele enquanto roda.
+
+## Latência
+
+Medida em um POCO F4 (Snapdragon 870) ligado por USB, a 30 fps:
+
+| Etapa | Tempo |
+|---|---|
+| sensor → GPU do telefone (pipeline da câmera) | ~75 ms |
+| codificar | ~10 ms |
+| USB até o PC | ~8 ms |
+| decodificar no OBS | ~6 ms |
+| pintar | ~15 ms |
+| **total até a pintura** | **~105–130 ms** (720p), ~140 ms (1080p) |
+
+O último trecho é a estimativa do próprio navegador, não uma medição câmera-a-tela, e o preview do OBS
+soma o atraso dele. A maior parte do tempo é gasta dentro do telefone, antes de transmitir.
+Para medir no seu equipamento: `node tools/cam.mjs watch 10`.
+
+## Compilar
+
+Requisitos: JDK 17 e Android SDK 34. No Windows, `tools\setup-toolchain.ps1` instala os dois sem
+Android Studio.
+
+```
+./gradlew assembleDebug          # gera app/build/outputs/apk/debug/app-debug.apk
+tools\build-deploy.ps1           # Windows: compila, instala por USB e inicia
+```
+
+Em aparelhos Xiaomi/HyperOS a instalação por USB só funciona com a tela desbloqueada e a opção
+**Instalar via USB** ligada nas opções do desenvolvedor.
+
+## Ferramentas (`tools/`)
+
+| Arquivo | Para quê |
+|---|---|
+| `cam-helper.mjs` | mantém túnel USB, app e fonte do OBS de pé |
+| `cam.mjs` | `state`, `watch [s]`, `set <chave> <valor>` pela linha de comando |
+| `obs-setup.mjs` | cria a fonte no OBS; `--substituir "Nome"` entra no lugar de outra fonte |
+| `build-deploy.ps1`, `setup-toolchain.ps1` | build e ambiente no Windows |
+| `dev-serve.mjs` | serve as páginas localmente para editar sem recompilar |
+| `wincam.cmd`, `wincam/` | telefone como câmera do Windows, sem o OBS aberto |
+
+Variáveis: `AFINCCAM_SOURCE` (nome da fonte no OBS), `AFINCCAM_OBS`, `AFINCCAM_PORT`.
+
+## Limitações conhecidas
+
+- Testado em **um** aparelho (POCO F4, Android 14). A descoberta de lentes e os controles manuais
+  dependem do que cada fabricante expõe; relatos de outros modelos são bem-vindos.
+- Bitrate alto aumenta a latência quando o OBS decodifica por software: num teste em 720p, 27 Mb/s levou a
+  ~470 ms com descartes, contra ~160 ms a 6–12 Mb/s. Para uso ao vivo, fique em 6–12 Mb/s.
+- O balanço de branco em Kelvin depende da calibração de cor que o sensor publica; sem ela, o app usa um
+  ajuste relativo (mais frio/mais quente).
+- A conexão não tem senha nem criptografia: use por USB ou numa rede em que você confia.
+- Se o OBS desligar a aceleração do navegador para a sua placa de vídeo, o custo de decodificação
+  fica na CPU; o receiver já usa o caminho mais barato (`<video>`), mas 1080p pode pesar.
+- O áudio no OBS depende de a fonte de Navegador estar com **Controlar áudio via OBS** marcado
+  (o `obs-setup` já cria assim); sem isso ele sai no alto-falante do PC.
+- Ainda não verificados em aparelho: flash, modo Wi-Fi e
+  sessões longas (aquecimento).
+
+## Licença
+
+[MIT](LICENSE). O desfoque de fundo usa o Google ML Kit (Selfie Segmentation), distribuído sob os
+termos do próprio ML Kit.

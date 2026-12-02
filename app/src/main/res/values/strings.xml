@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Afinc Cam</string>
+    <color name="afinc_ink">#0B0B0C</color>
+    <color name="afinc_blue">#2D6BEB</color>
+</resources>
