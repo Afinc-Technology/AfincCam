@@ -2,13 +2,14 @@
 <style>
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
 canvas,video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#w{display:none}
 #d{position:absolute;left:8px;top:8px;font:13px Consolas,monospace;color:#2AD0B4;background:rgba(0,0,0,.65);padding:4px 8px;border-radius:6px;display:none;white-space:pre}
 </style></head><body>
-<canvas id="c"></canvas><video id="v" muted autoplay playsinline style="display:none"></video><div id="d"></div>
+<canvas id="c"></canvas><video id="v" muted autoplay playsinline style="display:none"></video><canvas id="w"></canvas><div id="d"></div>
 <script>
 // Receptor de baixa latencia: WebSocket (TCP) -> WebCodecs -> canvas. Nenhum buffer: cada quadro e
 // decodificado e desenhado assim que chega; se a fila crescer, descarta ate o proximo keyframe.
-// ?fit=cover|contain  ?debug=1
+// ?mute=1 (nao toca o audio do telefone: usado pela previa do painel)  ?fit=cover|contain  ?debug=1  ?wait=0 (sem a animacao de espera: a fonte fica transparente)
 const Q = new URLSearchParams(location.search);
 const cv = document.getElementById('c'), dbg = document.getElementById('d');
 // Modo de desenho (?r=): cpu = canvas 2D em CPU pura | video = elemento <video> nativo | bmp = bitmap direto | gpu = canvas padrao
@@ -33,7 +34,8 @@ if (MODE === 'video') {
 } else if (MODE === 'bmp') bmp = cv.getContext('bitmaprenderer');
 else if (MODE === 'gpu') ctx = cv.getContext('2d', {alpha: true, desynchronized: true});
 else ctx = cv.getContext('2d', {alpha: false, willReadFrequently: true});
-if (Q.get('fit')) { cv.style.objectFit = Q.get('fit'); vd.style.objectFit = Q.get('fit'); }
+const wv = document.getElementById('w'), wg = wv.getContext('2d', {alpha: false});
+if (Q.get('fit')) { cv.style.objectFit = Q.get('fit'); vd.style.objectFit = Q.get('fit'); wv.style.objectFit = Q.get('fit'); }
 if (Q.get('debug') === '1') dbg.style.display = 'block';
 
 let ws = null, dec = null, codec = '', waitKey = true, rot = 90, mirror = false;
@@ -42,6 +44,34 @@ let nF = 0, latSum = 0, latMax = 0, drops = 0, cleared = true;
 let nA = 0, arrSum = 0, decSum = 0, drawSum = 0, cw = 0, ch = 0, lastTs = 0, presSum = 0, nP = 0; const sent = new Map();
 
 const now = () => performance.timeOrigin + performance.now();
+
+// Animacao de espera: entra no lugar da imagem quando a camera esta desligada ou o telefone sumiu.
+function drawWaiting(g, w, h, t, msg) {
+  const u = Math.min(w, h) / 720, cx = w / 2, cy = h / 2 - 34 * u, r = 46 * u, s = t / 1000;
+  g.fillStyle = '#0B0B0C'; g.fillRect(0, 0, w, h);
+  g.lineWidth = 5 * u; g.lineCap = 'round';
+  g.strokeStyle = '#26262A'; g.beginPath(); g.arc(cx, cy, r, 0, 6.2832); g.stroke();
+  const a = s * 2.4 + Math.sin(s * 1.3) * 0.6, len = 1.3 + 0.9 * Math.sin(s * 1.3);
+  g.strokeStyle = '#2F6BEB'; g.beginPath(); g.arc(cx, cy, r, a, a + len); g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.letterSpacing = (7 * u) + 'px';
+  g.fillStyle = '#FFFFFF'; g.font = '600 ' + (28 * u) + 'px "Segoe UI", Roboto, sans-serif'; g.fillText('AFINC CAM', cx, cy + r + 62 * u);
+  g.letterSpacing = (3 * u) + 'px';
+  g.fillStyle = '#8A8A92'; g.font = (19 * u) + 'px "Segoe UI", Roboto, sans-serif'; g.fillText(msg, cx, cy + r + 102 * u);
+  g.letterSpacing = '0px';
+}
+let camOn = true, waitShown = false;
+function waitLoop() {
+  requestAnimationFrame(waitLoop);
+  const t = performance.now(), idle = t - lastFrameAt > 1500;
+  if (idle !== waitShown) { waitShown = idle; wv.style.display = idle ? 'block' : 'none'; }
+  if (!idle) return;
+  // no tamanho do ultimo video, para a fonte nao mudar de proporcao no OBS
+  const w = lastFrameAt ? (cw || cv.width) : 1280, h = lastFrameAt ? (ch || cv.height) : 720;
+  if (wv.width !== w || wv.height !== h) { wv.width = w; wv.height = h; }
+  drawWaiting(wg, w, h, t, !ws || ws.readyState !== 1 ? 'AGUARDANDO O TELEFONE' : camOn ? 'AGUARDANDO A IMAGEM' : 'CÂMERA EM ESPERA');
+}
+if (Q.get('wait') !== '0') requestAnimationFrame(waitLoop);
 
 function spsCodec(u8) {
   for (let i = 0; i + 6 < u8.length && i < 256; i++) {
@@ -130,7 +160,9 @@ function audioClose() {
   const c = actx; actx = null; anode = null;
   try { c && c.close(); } catch (e) {}
 }
+const MUTE = Q.get('mute') === '1';
 function onAudio(buf, wall) {
+  if (MUTE) return;
   aLast = performance.now();
   if (!actx) { audioInit().catch(audioClose); return; }
   if (!anode) return;
@@ -176,17 +208,24 @@ function onText(s) {
   } else if (j.t === 'state' || j.t === 'live') {
     const l = j.t === 'state' ? j.live : j;
     if (l && typeof l.rot === 'number') { rot = l.rot; mirror = !!l.mirror; }
+    if (l && typeof l.camOn === 'boolean') camOn = l.camOn;
   }
 }
 
 function connect() {
   ws = new WebSocket('ws://' + HOST + '/stream');
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { waitKey = true; bestRtt = 1e9; ping(); };
+  ws.onopen = () => { waitKey = true; bestRtt = 1e9; ping(); if (!seen) vis(false); };
   ws.onmessage = e => (typeof e.data === 'string') ? onText(e.data) : onBinary(e.data);
   ws.onclose = () => { ws = null; setTimeout(connect, 800); };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
+// Avisa o telefone quando esta fonte deixa de estar a vista (fora de cena no OBS, aba escondida): sem ninguem
+// vendo, ele pode desligar a camera sozinho para poupar bateria.
+let seen = true;
+function vis(on) { seen = on; try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'vis', on})); } catch (e) {} }
+document.addEventListener('visibilitychange', () => vis(document.visibilityState !== 'hidden'));
+window.addEventListener('obsSourceVisibleChanged', e => vis(!!(e.detail && e.detail.visible)));
 function ping() { try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'ping', c: now()})); } catch (e) {} }
 
 setInterval(ping, 2000);

@@ -1,0 +1,115 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace AfincCam.App;
+
+/// <summary>Preferencias do aplicativo, em %LOCALAPPDATA%\AfincCam\config.json (texto simples, editavel a mao).</summary>
+public sealed class Config
+{
+    /// <summary>Saida de som do Windows onde tocar o microfone do telefone ("" = desligado).</summary>
+    public string AudioDevice { get; set; } = "";
+    /// <summary>Ao trocar de cena no OBS, aplica o preset que tiver o mesmo nome da cena.</summary>
+    public bool ScenePresets { get; set; } = true;
+    public bool HotkeysOn { get; set; } = true;
+    /// <summary>Atalho -> comando (o mesmo texto de http://127.0.0.1:8080/do?t=...).</summary>
+    public Dictionary<string, string> Hotkeys { get; set; } = new()
+    {
+        ["Ctrl+Alt+Shift+R"] = "rec_toggle",
+        ["Ctrl+Alt+Shift+C"] = "cam_toggle",
+        ["Ctrl+Alt+Shift+L"] = "lens_next",
+        ["Ctrl+Alt+Shift+F"] = "photo",
+        ["Ctrl+Alt+Shift+1"] = "preset_index&n=1",
+        ["Ctrl+Alt+Shift+2"] = "preset_index&n=2",
+        ["Ctrl+Alt+Shift+3"] = "preset_index&n=3",
+        ["Ctrl+Alt+Shift+4"] = "preset_index&n=4",
+    };
+
+    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam", "config.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static Config Load()
+    {
+        try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath)) ?? new Config(); } catch { return new Config(); }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch { }
+    }
+
+    /// <summary>Nome do comando para mostrar na lista de atalhos.</summary>
+    public static string Describe(string cmd) => cmd switch
+    {
+        "rec_toggle" => "gravar / parar",
+        "cam_toggle" => "ligar / desligar a câmera",
+        "lens_next" => "próxima lente",
+        "photo" => "foto",
+        _ when cmd.StartsWith("preset_index&n=") => "preset " + cmd[15..],
+        _ => cmd
+    };
+}
+
+/// <summary>Atalhos de teclado que valem em qualquer programa (RegisterHotKey).</summary>
+public sealed class Hotkeys : NativeWindow, IDisposable
+{
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hWnd, int id);
+    private const int WM_HOTKEY = 0x0312;
+    private readonly List<string> _commands = new();
+    /// <summary>Atalhos que o Windows recusou (ja usados por outro programa) ou que nao deu para entender.</summary>
+    public List<string> Failed { get; } = new();
+    public event Action<string>? Pressed;
+
+    public Hotkeys() => CreateHandle(new CreateParams());
+
+    public void Set(IReadOnlyDictionary<string, string>? map)
+    {
+        for (int i = 0; i < _commands.Count; i++) UnregisterHotKey(Handle, i + 1);
+        _commands.Clear(); Failed.Clear();
+        if (map == null) return;
+        foreach (var (combo, cmd) in map)
+        {
+            if (!Parse(combo, out uint mods, out uint vk)) { Failed.Add(combo); continue; }
+            _commands.Add(cmd);
+            if (!RegisterHotKey(Handle, _commands.Count, mods | 0x4000 /* sem repeticao */, vk)) Failed.Add(combo);
+        }
+    }
+
+    private static bool Parse(string combo, out uint mods, out uint vk)
+    {
+        mods = 0; vk = 0;
+        foreach (var raw in combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (raw.ToLowerInvariant())
+            {
+                case "ctrl": case "control": mods |= 2; break;
+                case "alt": mods |= 1; break;
+                case "shift": mods |= 4; break;
+                case "win": mods |= 8; break;
+                default:
+                    if (raw.Length == 1 && char.IsLetterOrDigit(raw[0])) vk = char.ToUpperInvariant(raw[0]);
+                    else if (Enum.TryParse<Keys>(raw, true, out var k)) vk = (uint)k;
+                    else return false;
+                    break;
+            }
+        }
+        return vk != 0 && mods != 0;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_HOTKEY)
+        {
+            int i = (int)m.WParam - 1;
+            if (i >= 0 && i < _commands.Count) { try { Pressed?.Invoke(_commands[i]); } catch { } }
+        }
+        base.WndProc(ref m);
+    }
+
+    public void Dispose() { Set(null); DestroyHandle(); }
+}

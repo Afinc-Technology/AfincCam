@@ -30,6 +30,12 @@ class Auth(ctx: Context) {
 
     fun ok(token: String?): Boolean = token != null && token.length >= 16 && synchronized(tokens) { tokens.contains(token) }
 
+    /** Acha a chave de pareamento pelo comeco do SHA-256 dela (o canal cifrado identifica o computador sem mostrar a chave). */
+    fun byKeyId(id: ByteArray): String? = synchronized(tokens) {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        tokens.firstOrNull { md.digest(it.toByteArray()).copyOf(8).contentEquals(id) }
+    }
+
     fun locked(): Boolean = synchronized(tokens) { System.currentTimeMillis() < lockedUntil }
 
     /** Troca o codigo por uma chave. Devolve null se o codigo esta errado ou as tentativas estao travadas. */

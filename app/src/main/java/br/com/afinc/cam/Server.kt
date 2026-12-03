@@ -18,6 +18,10 @@ import kotlin.concurrent.thread
 /** Uma conexao WebSocket. A escrita roda em thread propria para o encoder nunca bloquear na rede. */
 class WsClient(private val sock: Socket, val path: String) {
     val local: Boolean = sock.inetAddress.isLoopbackAddress
+    /** So audio (o Afinc Cam do computador tocando o microfone do telefone): nao recebe video. */
+    val audioOnly: Boolean = path.startsWith("/audio")
+    /** A pagina que recebe o video esta a vista (uma fonte do OBS fora de cena avisa que nao esta). */
+    @Volatile var watching = true
     private val out = BufferedOutputStream(sock.getOutputStream(), 1 shl 16)
     private val q = LinkedBlockingDeque<Array<ByteArray>>()
     @Volatile var open = true
@@ -76,7 +80,16 @@ class Server(
     @Volatile var onTally: ((Boolean) -> Unit)? = null
     /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
     @Volatile var screenJpeg: (() -> ByteArray?)? = null
-    companion object { const val DISCOVERY_PORT = 8095 }
+    /** Comando simples por HTTP (GET /do?t=...), para atalhos de teclado e botoes externos. */
+    @Volatile var onDo: ((org.json.JSONObject) -> Unit)? = null
+    /** Arquivos gravados: abrir (devolve o conteudo, o tamanho e o nome) e apagar. */
+    @Volatile var openFile: ((String, Long) -> Triple<InputStream, Long, String>?)? = null
+    @Volatile var deleteFile: ((String, Long) -> Boolean)? = null
+    companion object { const val DISCOVERY_PORT = 8095; const val GUEST_PORT = 8081 }
+    private var guest: ServerSocket? = null
+    val audios = CopyOnWriteArrayList<WsClient>()
+    /** Quantos estao de fato vendo a imagem agora. */
+    fun watchers(): Int = streams.count { it.open && it.watching }
     val streams = CopyOnWriteArrayList<WsClient>()
     val controls = CopyOnWriteArrayList<WsClient>()
     private var ss: ServerSocket? = null
@@ -113,17 +126,35 @@ class Server(
             while (running) {
                 try {
                     val c = s.accept()
-                    thread(name = "srv-conn", isDaemon = true) { handle(c) }
+                    thread(name = "srv-conn", isDaemon = true) { handle(c, true) }
                 } catch (_: Exception) { if (running) Thread.sleep(100) }
             }
+        }
+        // Porta interna (so dentro do telefone) para quem chega pelo canal cifrado ainda sem pareamento:
+        // aqui a conexao local NAO entra direto, vale a mesma regra de quem vem da rede.
+        try {
+            val g = ServerSocket()
+            g.reuseAddress = true
+            g.bind(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), GUEST_PORT))
+            guest = g
+            thread(name = "srv-guest", isDaemon = true) {
+                while (running) {
+                    try {
+                        val c = g.accept()
+                        thread(name = "srv-conn", isDaemon = true) { handle(c, false) }
+                    } catch (_: Exception) { if (running) Thread.sleep(100) }
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun stop() {
         running = false
         try { ss?.close() } catch (_: Exception) {}
+        try { guest?.close() } catch (_: Exception) {}
         try { disc?.close() } catch (_: Exception) {}
-        (streams + controls).forEach { it.close() }
+        (streams + controls + audios).forEach { it.close() }
     }
 
     /** Envia um quadro. Devolve true se algum cliente precisa de keyframe. */
@@ -140,11 +171,12 @@ class Server(
     }
 
     /** Derruba quem esta conectado pela rede (o pareamento foi refeito). Quem vem pelo cabo fica. */
-    fun dropRemote() { for (c in streams + controls) if (!c.local) c.close() }
+    fun dropRemote() { for (c in streams + controls + audios) if (!c.local) c.close() }
 
     /** Audio ao vivo (PCM). So para quem ja esta recebendo video e nao esta atrasado. */
     fun audio(payload: ByteArray) {
         for (c in streams) if (c.open && !c.needKey && c.queued() <= 6) c.sendBin(payload)
+        for (c in audios) { if (!c.open) audios.remove(c) else if (c.queued() <= 25) c.sendBin(payload) else c.clear() }
     }
 
     fun broadcast(text: String) {
@@ -172,7 +204,10 @@ class Server(
         }
     }
 
-    private fun handle(sock: Socket) {
+    private fun param(query: String, name: String): String? =
+        query.split('&').firstOrNull { it.startsWith("$name=") }?.substring(name.length + 1)?.let { try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it } }
+
+    private fun handle(sock: Socket, trustLocal: Boolean) {
         var client: WsClient? = null
         try {
             sock.tcpNoDelay = true
@@ -194,11 +229,11 @@ class Server(
             val token = headers["x-afc-token"]
                 ?: headers["cookie"]?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("afc=") }?.substring(4)
                 ?: query.split('&').firstOrNull { it.startsWith("k=") }?.substring(2)
-            val allowed = sock.inetAddress.isLoopbackAddress || auth.ok(token)
+            val allowed = (trustLocal && sock.inetAddress.isLoopbackAddress) || auth.ok(token)
             if (path == "/hello") {
                 if (!allowed) auth.askedAt = System.currentTimeMillis()
                 send(sock, 200, "application/json; charset=utf-8",
-                    ("{\"app\":\"Afinc Cam\",\"id\":\"" + auth.deviceId + "\",\"paired\":" + allowed + "}").toByteArray())
+                    ("{\"app\":\"Afinc Cam\",\"id\":\"" + auth.deviceId + "\",\"paired\":" + allowed + ",\"sec\":" + Secure.PORT + "}").toByteArray())
                 return
             }
             if (path == "/pair") {
@@ -220,6 +255,41 @@ class Server(
                 send(sock, 200, "text/plain; charset=utf-8", "ok".toByteArray())
                 return
             }
+            if (path == "/do") {
+                val j = org.json.JSONObject()
+                for (kv in query.split('&')) {
+                    val i = kv.indexOf('='); if (i <= 0) continue
+                    val k = kv.substring(0, i)
+                    val v = try { java.net.URLDecoder.decode(kv.substring(i + 1), "UTF-8") } catch (_: Exception) { kv.substring(i + 1) }
+                    // numeros e sim/nao viram o tipo certo; o resto fica texto
+                    if (k == "name") j.put(k, v)
+                    else j.put(k, when { v == "true" || v == "false" -> v == "true"; v.toDoubleOrNull() != null -> v.toDouble(); else -> v })
+                }
+                val ok = j.optString("t").isNotEmpty() && onDo != null
+                if (ok) try { onDo?.invoke(j) } catch (_: Exception) {}
+                send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "falta o comando (t=)").toByteArray(), "Access-Control-Allow-Origin: *\r\n")
+                return
+            }
+            if (path == "/file" || path == "/file_del") {
+                val kind = param(query, "kind") ?: "v"
+                val id = param(query, "id")?.toLongOrNull() ?: -1
+                if (path == "/file_del") {
+                    val ok = try { deleteFile?.invoke(kind, id) == true } catch (_: Exception) { false }
+                    send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "nao encontrado").toByteArray())
+                    return
+                }
+                val f = try { openFile?.invoke(kind, id) } catch (_: Exception) { null }
+                if (f == null) { send(sock, 404, "text/plain; charset=utf-8", "nao encontrado".toByteArray()); return }
+                f.first.use { src ->
+                    val o = BufferedOutputStream(sock.getOutputStream(), 1 shl 16)
+                    val safe = f.third.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    o.write(("HTTP/1.1 200 OK\r\nContent-Type: " + (if (kind == "p") "image/jpeg" else "video/mp4") + "\r\nContent-Length: " + f.second +
+                            "\r\nContent-Disposition: attachment; filename=\"" + safe + "\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+                    src.copyTo(o, 1 shl 16)
+                    o.flush()
+                }
+                return
+            }
             if (headers["upgrade"]?.lowercase() == "websocket") {
                 val key = headers["sec-websocket-key"] ?: return
                 val acc = Base64.encodeToString(
@@ -233,7 +303,7 @@ class Server(
                 o.flush()
                 val c = WsClient(sock, path)
                 client = c
-                if (path.startsWith("/stream")) streams.add(c) else controls.add(c)
+                if (c.audioOnly) audios.add(c) else if (path.startsWith("/stream")) streams.add(c) else controls.add(c)
                 onJoin(c)
                 readLoop(c, ins)
             } else {
@@ -241,7 +311,7 @@ class Server(
             }
         } catch (_: Exception) {
         } finally {
-            client?.let { it.close(); streams.remove(it); controls.remove(it) }
+            client?.let { it.close(); streams.remove(it); controls.remove(it); audios.remove(it) }
             try { sock.close() } catch (_: Exception) {}
         }
     }

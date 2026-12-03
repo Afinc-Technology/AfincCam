@@ -19,6 +19,7 @@ namespace AfincCam.Source
         private _MF_STREAM_STATE _state;
         private Guid _format;
         private ulong _frameCount;
+        private int _fmt;                           // formato em uso (indice em Shared.FormatW/H)
 
         public MediaStream(MediaSource source, uint index)
         {
@@ -35,19 +36,22 @@ namespace AfincCam.Source
                 Functions.MFCreateEventQueue(out var queue).ThrowOnError();
                 _queue = new ComObject<IMFMediaEventQueue>(queue);
 
-                // um unico formato: NV12, que e o que os programas de video preferem e o que o aplicativo entrega
-                var mediaTypes = new IMFMediaType[1];
-                Functions.MFCreateMediaType(out var nv12Type).ThrowOnError();
-                nv12Type.SetGUID(MFConstants.MF_MT_MAJOR_TYPE, MFConstants.MFMediaType_Video).ThrowOnError();
-                nv12Type.SetGUID(MFConstants.MF_MT_SUBTYPE, MFConstants.MFVideoFormat_NV12).ThrowOnError();
-                nv12Type.SetSize(MFConstants.MF_MT_FRAME_SIZE, NUM_IMAGE_COLS, NUM_IMAGE_ROWS);
-                nv12Type.SetUINT32(MFConstants.MF_MT_DEFAULT_STRIDE, NUM_IMAGE_COLS).ThrowOnError();
-                nv12Type.SetUINT32(MFConstants.MF_MT_INTERLACE_MODE, (uint)_MFVideoInterlaceMode.MFVideoInterlace_Progressive).ThrowOnError();
-                nv12Type.SetUINT32(MFConstants.MF_MT_ALL_SAMPLES_INDEPENDENT, 1).ThrowOnError();
-                nv12Type.SetRatio(MFConstants.MF_MT_FRAME_RATE, Shared.Fps, 1);
-                nv12Type.SetUINT32(MFConstants.MF_MT_AVG_BITRATE, (uint)(Shared.FrameBytes * 8 * Shared.Fps)).ThrowOnError();
-                nv12Type.SetRatio(MFConstants.MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-                mediaTypes[0] = nv12Type;
+                // sempre NV12 (o que os programas de video preferem e o que o aplicativo entrega), em quatro tamanhos
+                var mediaTypes = new IMFMediaType[Shared.FormatCount];
+                for (int f = 0; f < Shared.FormatCount; f++)
+                {
+                    Functions.MFCreateMediaType(out var nv12Type).ThrowOnError();
+                    nv12Type.SetGUID(MFConstants.MF_MT_MAJOR_TYPE, MFConstants.MFMediaType_Video).ThrowOnError();
+                    nv12Type.SetGUID(MFConstants.MF_MT_SUBTYPE, MFConstants.MFVideoFormat_NV12).ThrowOnError();
+                    nv12Type.SetSize(MFConstants.MF_MT_FRAME_SIZE, (uint)Shared.FormatW[f], (uint)Shared.FormatH[f]);
+                    nv12Type.SetUINT32(MFConstants.MF_MT_DEFAULT_STRIDE, (uint)Shared.FormatW[f]).ThrowOnError();
+                    nv12Type.SetUINT32(MFConstants.MF_MT_INTERLACE_MODE, (uint)_MFVideoInterlaceMode.MFVideoInterlace_Progressive).ThrowOnError();
+                    nv12Type.SetUINT32(MFConstants.MF_MT_ALL_SAMPLES_INDEPENDENT, 1).ThrowOnError();
+                    nv12Type.SetRatio(MFConstants.MF_MT_FRAME_RATE, Shared.Fps, 1);
+                    nv12Type.SetUINT32(MFConstants.MF_MT_AVG_BITRATE, (uint)(Shared.BytesOf(f) * 8 * Shared.Fps)).ThrowOnError();
+                    nv12Type.SetRatio(MFConstants.MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+                    mediaTypes[f] = nv12Type;
+                }
 
                 Functions.MFCreateStreamDescriptor(index, mediaTypes.Length, mediaTypes, out var descriptor).ThrowOnError();
                 descriptor.GetMediaTypeHandler(out var handler).ThrowOnError();
@@ -76,6 +80,14 @@ namespace AfincCam.Source
                 allocator.Object.InitializeSampleAllocator(NUM_ALLOCATOR_SAMPLES, type).ThrowOnError();
 
                 type.GetGUID(MFConstants.MF_MT_SUBTYPE, out _format).ThrowOnError();
+                // qual dos tamanhos o programa escolheu
+                _fmt = 0;
+                if (type.GetUINT64(MFConstants.MF_MT_FRAME_SIZE, out var size).IsSuccess)
+                {
+                    int w = (int)(size >> 32), h = (int)(size & 0xFFFFFFFF);
+                    for (int f = 0; f < Shared.FormatCount; f++)
+                        if (Shared.FormatW[f] == w && Shared.FormatH[f] == h) _fmt = f;
+                }
                 EventProvider.LogInfo("Format: " + _format.GetMFName());
             }
 
@@ -314,8 +326,19 @@ namespace AfincCam.Source
 
                         using (var buffer = inputSample.GetBufferByIndex(0))
                         {
-                            buffer.WithLock((pointer, maxLength, _) => FrameFeed.CopyLatest(pointer, (int)maxLength));
-                            buffer.SetCurrentLength(Shared.FrameBytes);
+                            int fmt = _fmt;
+                            // A memoria da amostra pode ter linhas mais largas que a imagem (o Windows alinha a largura);
+                            // por isso a copia e linha a linha, pelo acesso 2D, e so cai na copia corrida se ele nao existir.
+                            if (buffer.Object is IMF2DBuffer twoD && twoD.Lock2D(out var scan0, out var pitch).IsSuccess)
+                            {
+                                try { FrameFeed.CopyLatest2D(scan0, pitch, fmt); }
+                                finally { twoD.Unlock2D(); }
+                            }
+                            else
+                            {
+                                buffer.WithLock((pointer, maxLength, _) => FrameFeed.CopyLatest(pointer, (int)maxLength, fmt));
+                                buffer.SetCurrentLength((uint)Shared.BytesOf(fmt));
+                            }
                         }
 
                         if (token != null)

@@ -100,6 +100,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     private lateinit var lockView: TextView
     private lateinit var standbyView: TextView
     private lateinit var pairView: TextView
+    private lateinit var camOffView: TextView
+    private var menuView: View? = null
     private val h = Handler(Looper.getMainLooper())
     private val ui by lazy { getSharedPreferences("afinccam_ui", Context.MODE_PRIVATE) }
 
@@ -270,10 +272,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
             background = round(Color.argb(235, 11, 11, 12), 6f, blueL); visibility = View.GONE
         }
         root.addView(pairView, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dpi(64) })
-        standbyView = label("monitor desligado\n\ntoque para ligar", 14f, gray).apply {
+        camOffView = label("câmera desligada\n\nsegure na tela para ligar", 14f, gray).apply {
+            maxLines = 4; gravity = Gravity.CENTER; visibility = View.GONE; setBackgroundColor(ink)
+        }
+        // logo acima da imagem e abaixo dos controles: cobre o ultimo quadro, que ficaria congelado na tela
+        root.addView(camOffView, root.indexOfChild(overlay) + 1, FrameLayout.LayoutParams(-1, -1))
+        standbyView = label("monitor desligado\n\ntoque para ligar  ·  segure para o menu", 14f, gray).apply {
             maxLines = 4; gravity = Gravity.CENTER
             setBackgroundColor(ink); visibility = View.GONE; isClickable = true
             setOnClickListener { setStandby(false) }
+            setOnLongClickListener { holdMenu(null); true }
         }
         root.addView(standbyView, FrameLayout.LayoutParams(-1, -1))
 
@@ -615,6 +623,49 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         rootView.addView(scrim, FrameLayout.LayoutParams(-1, -1))
     }
 
+    /** Qualquer toque conta como uso (adia a espera automatica) e acorda a camera que dormiu sozinha. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) svc()?.touched()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /**
+     * Menu de segurar na tela: liga/desliga a camera, trava o foco no ponto e apaga a tela.
+     * Desenhado no proprio app (como as confirmacoes), para tambem funcionar pelo espelho.
+     */
+    private fun holdMenu(lockFocus: (() -> Unit)?) {
+        val sv = svc() ?: return
+        menuView?.let { rootView.removeView(it) }
+        val on = sv.camOn()
+        val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); isClickable = true }
+        fun close() { rootView.removeView(scrim); menuView = null }
+        scrim.setOnClickListener { close() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dpi(10), dpi(10), dpi(10), dpi(10))
+            background = round(Color.rgb(20, 20, 22), 6f, ink3); isClickable = true
+        }
+        fun item(text: String, strong: Boolean, act: () -> Unit) =
+            box.addView(preset(text, strong) { close(); act() }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dpi(260), -2).apply { topMargin = dpi(4); bottomMargin = dpi(4) })
+        item(if (on) "DESLIGAR CÂMERA" else "LIGAR CÂMERA", true) {
+            sv.uiCam(!on)
+            camOffView.visibility = if (on) View.VISIBLE else View.GONE
+            later(900)
+        }
+        if (on && lockFocus != null) item("TRAVAR FOCO AQUI", false) { lockFocus() }
+        if (standby) item("LIGAR TELA", false) { setStandby(false) } else item("DESLIGAR TELA", false) { setStandby(true) }
+        // quanto tempo sem ninguem vendo, gravando ou mexendo ate a camera se desligar sozinha
+        val steps = listOf(0, 2, 5, 10, 30)
+        val cur = sv.autoOff
+        item("ESPERA AUTOMÁTICA: " + (if (cur == 0) "NUNCA" else "$cur MIN"), false) {
+            sv.setAutoOff(steps[(steps.indexOf(cur).coerceAtLeast(0) + 1) % steps.size])
+            h.postDelayed({ holdMenu(lockFocus) }, 150)
+        }
+        item("FECHAR", false) { }
+        scrim.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        rootView.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        menuView = scrim
+    }
+
     /** Salva o estado atual com o proximo nome livre ("Preset 3"); o nome pode ser trocado salvando pelo painel. */
     private fun askPresetName() {
         val sv = svc() ?: return
@@ -664,6 +715,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     /** Valores da faixa de leituras. Automatico mostra o que o sensor esta fazendo, com "A". */
     private fun updateHud() {
         val sv = svc() ?: return
+        camOffView.visibility = if (sv.camOn()) View.GONE else View.VISIBLE
+        val offText = if (sv.autoSlept) "câmera em espera (ninguém estava usando)\n\ntoque na tela para ligar" else "câmera desligada\n\nsegure na tela para ligar"
+        if (camOffView.text.toString() != offText) camOffView.text = offText
         val s = sv.snapshot(); val caps = sv.capsJson()
         val man = s.optBoolean("aeManual"); val fps = s.optInt("fps", 30)
         val us = if (man) s.optLong("shutterUs") else sv.liveExpUs()
@@ -1129,14 +1183,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 return true
             }
             override fun onLongPress(e: MotionEvent) {
-                if (!img.contains(e.x, e.y)) return
-                focusX = (e.x - img.left) / img.width(); focusY = (e.y - img.top) / img.height()
-                svc()?.let { it.uiSet("afManual", false); it.uiSet("afLock", true) }
-                afLocked = true
-                engine()?.focusAt(focusX, focusY)
-                focusAtMs = System.currentTimeMillis()
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                later(); invalidate()
+                val inside = img.contains(e.x, e.y) && img.width() > 0
+                val fx = if (inside) (e.x - img.left) / img.width() else 0.5f
+                val fy = if (inside) (e.y - img.top) / img.height() else 0.5f
+                holdMenu(if (!inside) null else ({
+                    focusX = fx; focusY = fy
+                    svc()?.let { it.uiSet("afManual", false); it.uiSet("afLock", true) }
+                    afLocked = true
+                    engine()?.focusAt(focusX, focusY)
+                    focusAtMs = System.currentTimeMillis()
+                    later(); invalidate()
+                }))
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 svc()?.uiSet("afLock", false); afLocked = false

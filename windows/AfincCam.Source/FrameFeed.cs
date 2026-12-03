@@ -15,33 +15,50 @@ namespace AfincCam.Source
     internal static class FrameFeed
     {
         private static readonly object _lock = new();
-        private static readonly byte[] _frame = new byte[Shared.FrameBytes];
-        private static readonly byte[] _black = MakeBlack();
+        private static readonly byte[] _frame = new byte[Shared.MaxFrameBytes];
+        private static readonly byte[]?[] _black = new byte[]?[Shared.FormatCount];
         private static TcpClient? _client;
         private static NetworkStream? _stream;
         private static bool _have;
         private static long _retryAt;
 
-        private static byte[] MakeBlack()
+        private static byte[] Black(int fmt)
         {
-            var b = new byte[Shared.FrameBytes];
-            int y = Shared.Width * Shared.Height;
+            var b = _black[fmt];
+            if (b != null) return b;
+            b = new byte[Shared.BytesOf(fmt)];
+            int y = Shared.FormatW[fmt] * Shared.FormatH[fmt];
             Array.Fill(b, (byte)16, 0, y);
             Array.Fill(b, (byte)128, y, b.Length - y);
-            return b;
+            return _black[fmt] = b;
         }
 
-        /// <summary>Copia o quadro mais recente (ou preto) para o buffer da amostra.</summary>
-        public static void CopyLatest(nint destination, int capacity)
+        /// <summary>Copia o quadro mais recente (ou preto), no formato pedido, para o buffer da amostra.</summary>
+        public static void CopyLatest(nint destination, int capacity, int fmt)
         {
             lock (_lock)
             {
-                Pull();
-                Marshal.Copy(_have ? _frame : _black, 0, destination, Math.Min(capacity, Shared.FrameBytes));
+                Pull(fmt);
+                Marshal.Copy(_have ? _frame : Black(fmt), 0, destination, Math.Min(capacity, Shared.BytesOf(fmt)));
             }
         }
 
-        private static void Pull()
+        /// <summary>O mesmo, para memoria em linhas (cada linha comeca a 'pitch' bytes da anterior).</summary>
+        public static void CopyLatest2D(nint scan0, int pitch, int fmt)
+        {
+            lock (_lock)
+            {
+                Pull(fmt);
+                var src = _have ? _frame : Black(fmt);
+                int w = Shared.FormatW[fmt], h = Shared.FormatH[fmt];
+                if (pitch < w) return;
+                for (int y = 0; y < h; y++) Marshal.Copy(src, y * w, scan0 + (nint)y * pitch, w);                       // luz
+                nint uv = scan0 + (nint)h * pitch;
+                for (int y = 0; y < h / 2; y++) Marshal.Copy(src, w * h + y * w, uv + (nint)y * pitch, w);             // cor
+            }
+        }
+
+        private static void Pull(int fmt)
         {
             try
             {
@@ -62,14 +79,15 @@ namespace AfincCam.Source
                     _stream = c.GetStream();
                 }
 
-                _stream.WriteByte(1);                       // "manda um quadro"
+                _stream.WriteByte((byte)(fmt + 1));         // "manda um quadro neste formato" (1 = 1280x720, o das versoes antigas)
                 int status = _stream.ReadByte();            // 1 = segue um quadro; 0 = ainda nao ha imagem
                 if (status == 1)
                 {
                     int n = 0;
-                    while (n < _frame.Length)
+                    int want = Shared.BytesOf(fmt);
+                    while (n < want)
                     {
-                        int r = _stream.Read(_frame, n, _frame.Length - n);
+                        int r = _stream.Read(_frame, n, want - n);
                         if (r <= 0) throw new EndOfStreamException();
                         n += r;
                     }

@@ -32,6 +32,7 @@ class CamService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
     private lateinit var auth: Auth
+    private lateinit var secure: Secure
     private var presets = JSONObject()
     @Volatile private var lastStats = "{}"
     @Volatile private var fpsOut = 0
@@ -70,6 +71,13 @@ class CamService : Service() {
         server = Server(PORT, assets, ::onText, ::onJoin, ::httpJson, auth)
         engine = CamEngine(this, server, settings) { main.post { broadcastState() } }
         try { server.start() } catch (e: Exception) { Log.e("AfincCam", "porta $PORT ocupada", e) }
+        secure = Secure(auth, PORT, Server.GUEST_PORT)
+        try { secure.start() } catch (e: Exception) { Log.e("AfincCam", "canal cifrado nao abriu", e) }
+        server.onDo = { j -> command(null, j) }
+        server.openFile = ::openFile
+        server.deleteFile = ::deleteFile
+        autoOff = prefs.getInt("autoOff", 10)
+        lastUse = System.currentTimeMillis()
         server.onTally = { on -> tallyOn = on; tallyAt = System.currentTimeMillis() }
         engine.onPhoto = { name -> main.post { onPhotoUi?.invoke(name) } }
 
@@ -98,6 +106,7 @@ class CamService : Service() {
         engine.stopRecording()
         engine.stop()
         server.stop()
+        try { secure.stop() } catch (_: Exception) {}
         try { wake?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -115,15 +124,104 @@ class CamService : Service() {
             val f = engine.framesOut
             fpsOut = f - prevFrames
             prevFrames = f
+            autoStandby()
             server.broadcast(live().put("t", "live").toString())
             main.postDelayed(this, 1000)
         }
+    }
+
+    // ---- espera automatica: sem ninguem vendo, gravando ou mexendo por um tempo, a camera se desliga para poupar
+    // bateria; volta sozinha quando alguem passa a ver a imagem ou toca na tela
+    @Volatile var autoOff = 10                  // minutos; 0 = nunca
+        private set
+    @Volatile private var lastUse = 0L
+    @Volatile var autoSlept = false
+        private set
+
+    fun setAutoOff(min: Int) = main.post {
+        autoOff = min.coerceIn(0, 120); prefs.edit().putInt("autoOff", autoOff).apply()
+        lastUse = System.currentTimeMillis(); broadcastState()
+    }
+
+    /** Alguem tocou na tela do telefone. */
+    fun touched() {
+        lastUse = System.currentTimeMillis()
+        if (autoSlept) main.post { wakeIfSlept() }
+    }
+
+    private fun wakeIfSlept() {
+        if (!autoSlept) return
+        autoSlept = false
+        lastUse = System.currentTimeMillis()
+        if (!engine.enabled) { engine.setCameraOn(true); main.postDelayed({ broadcastState() }, 600) }
+    }
+
+    private fun autoStandby() {
+        val now = System.currentTimeMillis()
+        val busy = server.watchers() > 0 || engine.recorder.active || wbCard
+        if (busy) lastUse = now
+        if (autoSlept) { if (busy) wakeIfSlept(); return }
+        if (autoOff > 0 && engine.enabled && now - lastUse > autoOff * 60_000L) {
+            autoSlept = true
+            engine.setCameraOn(false)
+            main.postDelayed({ broadcastState() }, 300)
+        }
+    }
+
+    // ---- gravacoes e fotos feitas pelo app: listar, baixar e apagar pelo painel
+    private fun mediaUri(kind: String) =
+        if (kind == "p") android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+
+    private fun files(): String {
+        val out = org.json.JSONArray()
+        for (kind in listOf("v", "p")) {
+            try {
+                val cols = arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                    android.provider.MediaStore.MediaColumns.SIZE, android.provider.MediaStore.MediaColumns.DATE_ADDED)
+                contentResolver.query(mediaUri(kind), cols, android.provider.MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                    arrayOf("%AfincCam%"), android.provider.MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { c ->
+                    while (c.moveToNext() && out.length() < 400)
+                        out.put(JSONObject().put("kind", kind).put("id", c.getLong(0)).put("name", c.getString(1) ?: "").put("size", c.getLong(2)).put("date", c.getLong(3)))
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return JSONObject().put("files", out).put("recording", if (engine.recorder.active) engine.recorder.fileName else "").toString()
+    }
+
+    private fun openFile(kind: String, id: Long): Triple<java.io.InputStream, Long, String>? {
+        val uri = android.content.ContentUris.withAppendedId(mediaUri(kind), id)
+        var name = ""; var size = -1L
+        contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, android.provider.MediaStore.MediaColumns.SIZE,
+            android.provider.MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
+            if (c.moveToFirst() && (c.getString(2) ?: "").contains("AfincCam")) { name = c.getString(0) ?: ""; size = c.getLong(1) }
+        }
+        if (size < 0) return null
+        val ins = contentResolver.openInputStream(uri) ?: return null
+        return Triple(ins, size, name)
+    }
+
+    private fun deleteFile(kind: String, id: Long): Boolean {
+        val uri = android.content.ContentUris.withAppendedId(mediaUri(kind), id)
+        var ours = false
+        contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            ours = c.moveToFirst() && (c.getString(0) ?: "").contains("AfincCam") && !(engine.recorder.active && c.getString(1) == engine.recorder.fileName)
+        }
+        return ours && contentResolver.delete(uri, null, null) > 0
     }
 
     // ---- usado pela tela do telefone
     fun engineOrNull(): CamEngine? = if (::engine.isInitialized) engine else null
     fun currentLensId(): String = Lenses.resolve(engine.lenses, settings.lens)?.id ?: ""
     fun zoom(): Double = settings.zoom
+    fun camOn(): Boolean = engine.enabled
+    /** Liga ou desliga a camera pela tela do telefone. */
+    fun uiCam(on: Boolean) = main.post { setCam(on) }
+    /** Liga ou desliga a camera a pedido de alguem (tela, painel, atalho): deixa de ser a espera automatica. */
+    private fun setCam(on: Boolean) {
+        autoSlept = false; lastUse = System.currentTimeMillis()
+        engine.setCameraOn(on); broadcastState(); main.postDelayed({ broadcastState() }, 600)
+    }
     fun snapshot(): JSONObject = settings.toJson()
     fun fps(): Int = fpsOut
     fun bitrateKbps(): Int = engine.recKbps()
@@ -178,6 +276,7 @@ class CamService : Service() {
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
         put("camOn", engine.enabled); put("standby", screenStandby)
+        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers())
         put("temp", batteryTemp().toDouble()); put("thermal", thermal())
         put("face", engine.facePoint != null); put("wbCard", wbCard); put("tally", tally())
         put("screenOff", !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
@@ -206,11 +305,13 @@ class CamService : Service() {
     private fun httpJson(path: String): String? = when (path) {
         "/state" -> state()
         "/stats" -> lastStats
+        "/files" -> files()
         else -> null
     }
 
     private fun onJoin(c: WsClient) {
         c.sendText(state())
+        if (c.audioOnly) return
         if (c.path.startsWith("/stream")) engine.requestKey()
     }
 
@@ -231,6 +332,30 @@ class CamService : Service() {
             "idr" -> engine.requestKey()
             "stats" -> lastStats = txt
             "get" -> c.sendText(state())
+            // a pagina que recebe o video avisa quando deixa de estar a vista (fonte do OBS fora de cena)
+            "vis" -> c.watching = j.optBoolean("on", true)
+            else -> command(c, j)
+        }
+    }
+
+    /** Comandos de quem controla: pelo painel (WebSocket), por HTTP (/do?t=...) ou pelos atalhos do computador. */
+    private fun command(c: WsClient?, j: JSONObject) {
+        lastUse = System.currentTimeMillis()
+        // mexer nos controles acorda a camera que dormiu sozinha (menos os comandos que tratam disso eles mesmos)
+        if (autoSlept && j.optString("t") !in setOf("cam", "cam_toggle", "auto_off")) main.post { wakeIfSlept() }
+        when (j.optString("t")) {
+            "auto_off" -> setAutoOff(j.optInt("min", 10))
+            "rec_toggle" -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
+            "cam_toggle" -> main.post { setCam(!engine.enabled) }
+            // preset pela posicao na lista (1 = primeiro, em ordem alfabetica)
+            "preset_index" -> presetNames().getOrNull(j.optInt("n", 1) - 1)?.let { loadPreset(it) }
+            "lens_next" -> main.post {
+                val ids = engine.lenses.map { it.id }
+                if (ids.size > 1) {
+                    val cur = ids.indexOf(currentLensId())
+                    applyImpact(settings.set("lens", ids[(cur + 1) % ids.size])); save(); broadcastState()
+                }
+            }
             "set" -> main.post {
                 applyImpact(settings.set(j.optString("k"), j.opt("v")))
                 save(); broadcastState()
@@ -239,7 +364,7 @@ class CamService : Service() {
             // toque vindo do espelho no dock: a = down | move | up | cancel; x, y de 0 a 1 na tela do telefone
             "touch" -> main.post { onTouch?.invoke(j.optString("a"), j.optDouble("x", 0.0).toFloat(), j.optDouble("y", 0.0).toFloat()) }
             // ligar/desligar a camera e a tela a distancia
-            "cam" -> main.post { engine.setCameraOn(j.optBoolean("on", true)); main.postDelayed({ broadcastState() }, 600) }
+            "cam" -> main.post { setCam(j.optBoolean("on", true)) }
             "screen" -> main.post {
                 val on = j.optBoolean("on", true)
                 val h = onScreen
@@ -260,7 +385,7 @@ class CamService : Service() {
                 if (j.optInt("i") == j.optInt("n") - 1) {
                     val ok = try { importLut(j.optString("name"), android.util.Base64.decode(lutUpload.toString(), android.util.Base64.DEFAULT)) } catch (_: Exception) { null }
                     lutUpload.setLength(0)
-                    c.sendText(JSONObject().put("t", "lut_result").put("ok", ok != null).put("name", ok ?: "").toString())
+                    c?.sendText(JSONObject().put("t", "lut_result").put("ok", ok != null).put("name", ok ?: "").toString())
                 }
             }
             "lut_del" -> deleteLut(j.optString("name"))
@@ -360,7 +485,7 @@ class CamService : Service() {
     fun pairPin(): String = auth.pin
     fun pairAsked(): Boolean = System.currentTimeMillis() - auth.askedAt < 60_000
     fun pairedCount(): Int = auth.count()
-    fun resetPairing() { auth.reset(); server.dropRemote() }
+    fun resetPairing() { auth.reset(); server.dropRemote(); secure.dropAll() }
 
     private val lutUpload = StringBuilder()
     fun lutNames(): List<String> = Luts.names(this)

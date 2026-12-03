@@ -115,6 +115,10 @@ public sealed class PhoneLink : IDisposable
     private string? _wifiHost;
     private TcpListener? _relay;
     private volatile string? _relayTarget;
+    private volatile bool _relaySecure;     // o telefone tem o canal cifrado: o repasse fala com ele por la
+
+    /// <summary>A ligacao pela rede esta cifrada.</summary>
+    public bool Secure => _mode == "Wi-Fi" && _relaySecure;
     private volatile string? _token;        // chave do pareamento, que o repasse apresenta ao telefone em cada conexao
     private string _wifiId = "";
     private int _lastStatus;
@@ -166,16 +170,30 @@ public sealed class PhoneLink : IDisposable
         if (host == null && !usb)
         {
             if (_relay != null && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
+            else if (_relay != null && _relaySecure && _lastStatus == 401) NeedsPairing = true;    // repasse de pe, esperando o codigo
             else
             {
                 StopRelay();
                 _wifiHost = await Discover();
                 if (_wifiHost == null) NeedsPairing = false;
+                else if (await Reaches(_wifiHost.Split(':')[0], SecureTunnel.Port))
+                {
+                    // canal cifrado: tudo, ate a pergunta "quem e voce" e o codigo do pareamento, passa pelo repasse local
+                    _token = null;
+                    if (StartRelay(_wifiHost.Split(':')[0] + ":" + SecureTunnel.Port, true))
+                    {
+                        _wifiId = await Hello(local);
+                        _token = _wifiId.Length > 0 ? Tokens.Get(_wifiId) : null;
+                        if (await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
+                        else NeedsPairing = _lastStatus == 401;
+                    }
+                }
                 else
                 {
+                    // app antigo no telefone, sem o canal cifrado: como era antes
                     _wifiId = await Hello(_wifiHost);
                     _token = _wifiId.Length > 0 ? Tokens.Get(_wifiId) : null;
-                    if (StartRelay(_wifiHost) && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
+                    if (StartRelay(_wifiHost, false) && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
                     else NeedsPairing = _lastStatus == 401;        // o telefone respondeu, mas pede o codigo
                 }
             }
@@ -200,6 +218,27 @@ public sealed class PhoneLink : IDisposable
         catch { return false; }
     }
 
+    private async Task<bool> Reaches(string ip, int port)
+    {
+        try
+        {
+            using var c = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            cts.CancelAfter(700);
+            await c.ConnectAsync(ip, port, cts.Token);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Manda um comando simples ao telefone (o mesmo de /do?t=...): atalhos de teclado e preset por cena.</summary>
+    public async Task Do(string command)
+    {
+        var host = _host;
+        if (host == null) return;
+        try { using var r = await _http.GetAsync($"http://{host}/do?t={command}", _stop.Token); } catch { }
+    }
+
     /// <summary>Pergunta ao telefone quem ele e. Devolve o identificador, ou "" numa versao antiga do app.</summary>
     private async Task<string> Hello(string host)
     {
@@ -214,7 +253,7 @@ public sealed class PhoneLink : IDisposable
     /// <summary>Pareia com o telefone achado na rede usando o codigo que ele mostra. Devolve (deu certo, travado por tentativas).</summary>
     public async Task<(bool ok, bool locked)> Pair(string pin)
     {
-        var host = _wifiHost;
+        var host = _relay != null && _relaySecure ? $"127.0.0.1:{Port}" : _wifiHost;       // com o canal cifrado, o codigo vai por ele
         if (host == null) return (false, false);
         try
         {
@@ -233,13 +272,13 @@ public sealed class PhoneLink : IDisposable
         catch { return (false, false); }
     }
 
-    private bool StartRelay(string target)
+    private bool StartRelay(string target, bool secure)
     {
         try
         {
             var l = new TcpListener(IPAddress.Loopback, Port);
             l.Start();
-            _relay = l; _relayTarget = target;
+            _relay = l; _relayTarget = target; _relaySecure = secure;
             _ = Task.Run(async () =>
             {
                 while (true)
@@ -275,6 +314,7 @@ public sealed class PhoneLink : IDisposable
                 cts.CancelAfter(3000);
                 await b.ConnectAsync(t[0], int.Parse(t[1]), cts.Token);
                 var sa = a.GetStream(); var sb = b.GetStream();
+                if (_relaySecure) { await SecureTunnel.Run(sa, sb, _token, _stop.Token); return; }
                 // cada conexao e um pedido HTTP (ou a abertura de um WebSocket): a chave entra como cabecalho logo
                 // depois da primeira linha, e daqui em diante os bytes so passam
                 var tok = _token;

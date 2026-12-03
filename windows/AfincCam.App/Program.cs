@@ -71,6 +71,13 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _apk = new("Instalar o app no telefone (USB)");
     private readonly ToolStripMenuItem _scrOff = new("Apagar a tela do telefone (USB)");
     private readonly ToolStripMenuItem _scrOn = new("Acender a tela do telefone (USB)");
+    private readonly ToolStripMenuItem _sound = new("Som do telefone no Windows");
+    private readonly ToolStripMenuItem _scenePresets = new("Preset com o nome da cena do OBS") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _hotkeysOn = new("Atalhos de teclado") { CheckOnClick = true };
+    private readonly Config _config = Config.Load();
+    private readonly Hotkeys _hotkeys = new();
+    private readonly PhoneAudio _audio = new();
+    private string? _lastScene;
     private readonly PhoneLink _link = new();
     private readonly Feeder _feeder = new();
     private readonly WebDecoder _decoder;
@@ -96,6 +103,10 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_scrOff);
         menu.Items.Add(_scrOn);
         menu.Items.Add(_addObs);
+        menu.Items.Add(_sound);
+        menu.Items.Add(_scenePresets);
+        menu.Items.Add(_hotkeysOn);
+        menu.Items.Add("Ver os atalhos…", null, (_, _) => ShowHotkeys());
         menu.Items.Add(_apk);
         menu.Items.Add(_auto);
         menu.Items.Add(new ToolStripSeparator());
@@ -111,6 +122,18 @@ internal sealed class TrayContext : ApplicationContext
         _scrOff.Click += async (_, _) => await _link.Screen(false);
         _scrOn.Click += async (_, _) => await _link.Screen(true);
         _apk.Visible = _link.HasAdb && File.Exists(ApkPath);
+
+        // som do telefone: a lista de saidas e montada na hora de abrir o menu
+        _sound.DropDownItems.Add("…");
+        _sound.DropDownOpening += (_, _) => FillSound();
+        _scenePresets.Checked = _config.ScenePresets;
+        _scenePresets.CheckedChanged += (_, _) => { _config.ScenePresets = _scenePresets.Checked; _config.Save(); };
+        _hotkeysOn.Checked = _config.HotkeysOn;
+        _hotkeysOn.CheckedChanged += (_, _) => { _config.HotkeysOn = _hotkeysOn.Checked; _config.Save(); _hotkeys.Set(_config.HotkeysOn ? _config.Hotkeys : null); };
+        _hotkeys.Pressed += cmd => _ = _link.Do(cmd);
+        _hotkeys.Set(_config.HotkeysOn ? _config.Hotkeys : null);
+        if (!File.Exists(Config.FilePath)) _config.Save();           // deixa o arquivo pronto para quem quiser trocar os atalhos
+        _audio.Start();
 
         _tray = new NotifyIcon { Icon = _icon, Text = "Afinc Cam", Visible = true, ContextMenuStrip = menu };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
@@ -148,16 +171,83 @@ internal sealed class TrayContext : ApplicationContext
         string text = pairing ? "telefone na rede: digite o código no painel" : host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : "procurando o telefone…")
             : !_camera.Active ? (_camera.Error ?? "câmera parada")
             : _decoder.Error != null ? "erro: " + _decoder.Error
-            : (_feeder.InUse ? "câmera em uso" : "câmera pronta") + " · " + _link.Mode;
+            : (_feeder.InUse ? "câmera em uso" : "câmera pronta") + " · " + _link.Mode + (_link.Secure ? " cifrado" : "");
         _status.Text = text;
         string tip = "Afinc Cam — " + text;
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
         _panel?.SetState(host, pairing);
         _scrOff.Enabled = _scrOn.Enabled = _link.UsbSeen;
         // so decodifica enquanto algum programa esta usando a camera
+        _decoder.PhoneThere = host != null;
         _decoder.Set(host != null && _feeder.Wanted ? host : null);
         _ = _obs.Sync(host, _link.State);
         _ = _obs.Tally(host);
+
+        // som do telefone no Windows: precisa do microfone do telefone ligado na transmissao
+        _audio.Set(_config.AudioDevice, host);
+        if (host != null && _config.AudioDevice.Length > 0 && !_micAsked && StateBool("micLive") == false) { _micAsked = true; _ = _link.Do("set&k=micLive&v=true"); }
+        if (host == null) _micAsked = false;
+
+        // trocou a cena no OBS: se existe um preset com o mesmo nome, aplica
+        var scene = _obs.Scene;
+        if (scene != _lastScene)
+        {
+            _lastScene = scene;
+            if (scene != null && host != null && _config.ScenePresets)
+            {
+                var preset = PresetNames().FirstOrDefault(p => string.Equals(p.Trim(), scene.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (preset != null) _ = _link.Do("preset_load&name=" + Uri.EscapeDataString(preset));
+            }
+        }
+    }
+
+    private bool _micAsked;
+
+    private bool? StateBool(string key)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(_link.State ?? "");
+            return doc.RootElement.GetProperty("s").GetProperty(key).GetBoolean();
+        }
+        catch { return null; }
+    }
+
+    private List<string> PresetNames()
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(_link.State ?? "");
+            return doc.RootElement.GetProperty("presets").EnumerateObject().Select(p => p.Name).ToList();
+        }
+        catch { return new(); }
+    }
+
+    private void FillSound()
+    {
+        _sound.DropDownItems.Clear();
+        void Add(string id, string name)
+        {
+            var it = new ToolStripMenuItem(name) { Checked = _config.AudioDevice == id };
+            it.Click += (_, _) => { _config.AudioDevice = id; _config.Save(); _micAsked = false; };
+            _sound.DropDownItems.Add(it);
+        }
+        Add("", "Desligado");
+        var devices = PhoneAudio.Devices();
+        foreach (var (id, name) in devices) Add(id, name);
+        _sound.DropDownItems.Add(new ToolStripSeparator());
+        bool cable = devices.Any(d => d.name.Contains("CABLE", StringComparison.OrdinalIgnoreCase) || d.name.Contains("VoiceMeeter", StringComparison.OrdinalIgnoreCase));
+        _sound.DropDownItems.Add(new ToolStripMenuItem(cable
+            ? "Escolha o cabo virtual (CABLE Input): a outra ponta vira o microfone"
+            : "Para virar microfone no Meet/Teams, instale um cabo de áudio virtual (ex.: VB-CABLE)") { Enabled = false });
+    }
+
+    private void ShowHotkeys()
+    {
+        var lines = _config.Hotkeys.Select(k => $"{k.Key}   →   {Config.Describe(k.Value)}" + (_hotkeys.Failed.Contains(k.Key) ? "   (em uso por outro programa)" : ""));
+        MessageBox.Show((_config.HotkeysOn ? "" : "Os atalhos estão desligados no menu.\n\n") + string.Join("\n", lines) +
+            "\n\nPara trocar, edite o arquivo abaixo e reabra o Afinc Cam:\n" + Config.FilePath +
+            "\n\nBotões externos (Stream Deck etc.) podem chamar o mesmo comando por endereço, por exemplo:\nhttp://127.0.0.1:8080/do?t=rec_toggle", "Afinc Cam — atalhos");
     }
 
     private async Task InstallApk()
@@ -192,6 +282,8 @@ internal sealed class TrayContext : ApplicationContext
         _camera.Stop();
         _decoder.Dispose();
         _feeder.Dispose();
+        _hotkeys.Dispose();
+        _audio.Dispose();
         _link.Dispose();
         _tray.Visible = false;
         _tray.Dispose();

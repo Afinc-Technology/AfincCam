@@ -109,6 +109,9 @@ public sealed class ObsLink
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(1500) };
     private long _tallyAt;
+
+    /// <summary>Cena que esta no programa do OBS (null sem OBS).</summary>
+    public string? Scene { get; private set; }
     private bool _tallyBusy;
 
     /// <summary>
@@ -123,11 +126,16 @@ public sealed class ObsLink
         try
         {
             bool on = false;
+            string? scene = null;
             using (var s = new Session())
             {
                 if (await s.Open())
+                {
                     on = (await s.Request("GetSourceActive", new JsonObject { ["sourceName"] = Source }))?["videoActive"]?.GetValue<bool>() == true;
+                    scene = (await s.Request("GetCurrentProgramScene"))?["currentProgramSceneName"]?.GetValue<string>();
+                }
             }
+            Scene = scene;
             using var r = await Http.GetAsync("http://" + host + "/tally?on=" + (on ? "1" : "0"));
         }
         catch { }

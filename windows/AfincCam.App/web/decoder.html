@@ -4,17 +4,50 @@
 // tamanho da camera e escreve o quadro em NV12 numa memoria partilhada com o aplicativo, que o entrega ao driver.
 // A memoria tem duas posicoes: escreve numa, avisa qual, e a proxima vai na outra, para o leitor nunca pegar um
 // quadro pela metade.
-const W = 1280, H = 720, N = W * H * 3 / 2;
+// O tamanho acompanha o formato que o programa pediu a camera (720p, 1080p ou em pe).
+const MAXN = 1152 * 2048 * 3 / 2;                   // cada posicao da memoria cabe o maior formato
+let W = 1280, H = 720, FMT = 0;
 let shared = null, ws = null, dec = null, codec = '', waitKey = true, want = null, slot = 0, retry = 0;
-const cv = new OffscreenCanvas(W, H);
-const ctx = cv.getContext('2d', {willReadFrequently: true, alpha: false});
+let cv = new OffscreenCanvas(W, H);
+let ctx = cv.getContext('2d', {willReadFrequently: true, alpha: false});
+function setSize(fmt, w, h) {
+  if (fmt === FMT && w === W && h === H) return;
+  FMT = fmt; W = w; H = h;
+  cv = new OffscreenCanvas(W, H);
+  ctx = cv.getContext('2d', {willReadFrequently: true, alpha: false});
+}
 
 chrome.webview.addEventListener('sharedbufferreceived', e => { shared = new Uint8Array(e.getBuffer()); });
 chrome.webview.addEventListener('message', e => {
   const m = e.data || {};
   if (m.cmd === 'start') { if (want !== m.host) { want = m.host; close(); connect(); } }
   else if (m.cmd === 'stop') { want = null; close(); }
+  else if (m.cmd === 'size') setSize(m.fmt, m.w, m.h);
+  else if (m.cmd === 'wait') waiting(m.msg);       // o aplicativo marca o ritmo: sem imagem do telefone, vai a animacao
 });
+
+// Animacao de espera: entra no lugar da imagem quando a camera esta desligada ou o telefone sumiu.
+function drawWaiting(g, w, h, t, msg) {
+  const u = Math.min(w, h) / 720, cx = w / 2, cy = h / 2 - 34 * u, r = 46 * u, s = t / 1000;
+  g.fillStyle = '#0B0B0C'; g.fillRect(0, 0, w, h);
+  g.lineWidth = 5 * u; g.lineCap = 'round';
+  g.strokeStyle = '#26262A'; g.beginPath(); g.arc(cx, cy, r, 0, 6.2832); g.stroke();
+  const a = s * 2.4 + Math.sin(s * 1.3) * 0.6, len = 1.3 + 0.9 * Math.sin(s * 1.3);
+  g.strokeStyle = '#2F6BEB'; g.beginPath(); g.arc(cx, cy, r, a, a + len); g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.letterSpacing = (7 * u) + 'px';
+  g.fillStyle = '#FFFFFF'; g.font = '600 ' + (28 * u) + 'px "Segoe UI", Roboto, sans-serif'; g.fillText('AFINC CAM', cx, cy + r + 62 * u);
+  g.letterSpacing = (3 * u) + 'px';
+  g.fillStyle = '#8A8A92'; g.font = (19 * u) + 'px "Segoe UI", Roboto, sans-serif'; g.fillText(msg, cx, cy + r + 102 * u);
+  g.letterSpacing = '0px';
+}
+function waiting(msg) {
+  if (!shared) return;
+  drawWaiting(ctx, W, H, performance.now(), msg);
+  toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN);
+  chrome.webview.postMessage(slot | 2 | (FMT << 2));       // bit 1 = quadro da animacao (nao conta como imagem do telefone)
+  slot ^= 1;
+}
 
 function spsCodec(u8) {
   for (let i = 0; i + 6 < u8.length && i < 256; i++) {
@@ -49,8 +82,8 @@ function onFrame(f) {
     const dw = Math.round(fw * s), dh = Math.round(fh * s);
     if (dw !== W || dh !== H) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }      // em pe: faixas pretas nos lados
     ctx.drawImage(f, (W - dw) >> 1, (H - dh) >> 1, dw, dh);
-    toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * N);
-    chrome.webview.postMessage(slot);
+    toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN);
+    chrome.webview.postMessage(slot | (FMT << 2));
     slot ^= 1;
   } finally { f.close(); }
 }

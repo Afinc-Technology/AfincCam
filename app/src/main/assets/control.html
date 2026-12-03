@@ -75,10 +75,14 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
 <div id="live"><div class="msg">conectando…</div></div>
 <div class="power"><button id="camBtn" title="Solta a câmera do telefone; o app continua aberto para religar daqui">Câmera<em>ligada</em></button><button id="scrBtn" title="Apaga a tela do telefone; a câmera continua">Tela<em>ligada</em></button></div>
 
-<section><h2>Tela do telefone</h2>
-  <label class="chk"><input type="checkbox" id="mon">Espelhar e controlar daqui</label>
+<div class="row" style="margin:12px 0 14px"><label style="white-space:nowrap" title="Sem ninguém vendo a imagem, gravando ou mexendo por esse tempo, a câmera se desliga para poupar bateria. Volta sozinha quando alguém passa a ver ou toca no telefone">Espera automática</label><select id="autoOff">
+  <option value="0">Nunca</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="30">30 min</option></select></div>
+
+<section><h2>Prévia</h2>
+  <div class="seg" id="pv"><button data-v="video" title="O vídeo que está sendo transmitido, sem os controles">Vídeo transmitido</button><button data-v="screen" title="A tela do telefone, com os controles; clicar e arrastar aqui controla o telefone">Tela do telefone</button><button data-v="off">Desligada</button></div>
   <div id="monBox" style="display:none;margin-top:8px;background:#000;border-radius:12px;overflow:hidden">
-    <img id="monImg" alt="Tela do telefone" draggable="false" style="width:100%;display:block;touch-action:none;user-select:none;cursor:pointer">
+    <iframe id="pvVideo" title="Vídeo transmitido" style="display:none;width:100%;aspect-ratio:16/9;border:0;background:#000"></iframe>
+    <img id="monImg" alt="Tela do telefone" draggable="false" style="display:none;width:100%;touch-action:none;user-select:none;cursor:pointer">
     <small id="monMsg" style="display:none;padding:10px;text-align:center">abra o Afinc Cam no telefone</small>
   </div>
 </section>
@@ -167,6 +171,11 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
   <div class="row"><label>Ganho</label><input type="range" id="micGain" min="-12" max="24" step="1"><output id="micGain_o"></output></div>
 </section>
 
+<section><h2>Gravações</h2>
+  <div class="row"><button id="filesBtn">Atualizar lista</button><small id="filesInfo" style="margin:0 0 0 10px"></small></div>
+  <div id="files"></div>
+</section>
+
 <section><h2>Presets</h2>
   <div class="row"><input type="text" id="pname" placeholder="nome do preset"><button id="psave">Salvar</button></div>
   <div id="plist"></div>
@@ -202,6 +211,32 @@ $('recSize').addEventListener('change', () => set('recSize', $('recSize').value)
 $('micSource').addEventListener('change', () => set('micSource', $('micSource').value));
 ['nr', 'edge'].forEach(k => $(k).addEventListener('change', () => set(k, $(k).value)));
 ['preRoll', 'lapse'].forEach(k => $(k).addEventListener('change', () => set(k, +$(k).value)));
+$('autoOff').addEventListener('change', () => send({t: 'auto_off', min: +$('autoOff').value}));
+
+// Gravacoes e fotos guardadas no telefone: baixar para o computador ou apagar.
+const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+async function loadFiles() {
+  $('filesInfo').textContent = 'lendo…';
+  try {
+    const j = await (await fetch('/files')).json();
+    const when = t => new Date(t * 1000).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+    $('filesInfo').textContent = j.files.length ? j.files.length + ' arquivo(s) · ' + mb(j.files.reduce((a, f) => a + f.size, 0)) : 'nenhuma gravação ainda';
+    $('files').innerHTML = j.files.map(f => `<div class="row" style="gap:8px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.name)}">${esc(f.name)}</span>
+      <span class="mono" style="flex:none;color:var(--t3);font-size:11px">${when(f.date)} · ${mb(f.size)}</span>
+      ${f.name === j.recording ? '<span style="flex:none;color:var(--t3)">gravando</span>' :
+        `<a href="/file?kind=${f.kind}&id=${f.id}" download="${esc(f.name)}" style="flex:none;color:var(--blue-l);text-decoration:none">Baixar</a>
+         <button data-del="${f.kind}:${f.id}" data-name="${esc(f.name)}" style="flex:none">Apagar</button>`}</div>`).join('');
+  } catch (e) { $('filesInfo').textContent = 'não consegui ler a lista'; }
+}
+$('filesBtn').addEventListener('click', loadFiles);
+$('files').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-del]'); if (!b) return;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Apagar mesmo?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Apagar'; }, 3000); return; }
+  const [kind, id] = b.dataset.del.split(':');
+  try { await fetch('/file_del?kind=' + kind + '&id=' + id); } catch (e) {}
+  loadFiles();
+});
+setTimeout(loadFiles, 1500);
 $('photoBtn').addEventListener('click', () => send({t: 'photo'}));
 $('wbCard').addEventListener('click', () => send({t: 'wb_card'}));
 ['scene', 'take'].forEach(k => $(k).addEventListener('change', () => set(k, parseInt($(k).value, 10) || 0)));
@@ -312,6 +347,8 @@ function render() {
 }
 
 function renderLive(l) {
+  if (window.pvShape) window.pvShape(l.w, l.h);
+  if (document.activeElement !== $('autoOff') && typeof l.autoOff === 'number') $('autoOff').value = String(l.autoOff);
   LIVE = l || {};
   $('conn').classList.toggle('on', !!l.running); $('conn').lastElementChild.textContent = l.running ? 'no ar' : 'parada';
   const st = l.stats || {}, r = l.rec || {};
@@ -345,12 +382,13 @@ function connect() {
 connect();
 
 </script><script>
-// Espelho da tela do telefone: o app publica um JPEG pequeno em /screen.jpg enquanto alguem pede.
+// Previa no painel, em dois modos: o video transmitido (a mesma pagina que o OBS usa, sem som e sem controles) ou a
+// tela do telefone (o app publica um JPEG pequeno em /screen.jpg enquanto alguem pede), que tambem aceita cliques.
 (() => {
-  const chk = document.getElementById('mon'), box = document.getElementById('monBox');
+  const seg = document.getElementById('pv'), box = document.getElementById('monBox'), vid = document.getElementById('pvVideo');
   const img = document.getElementById('monImg'), msg = document.getElementById('monMsg');
-  let on = false, timer = 0;
-  const next = ms => { clearTimeout(timer); if (on) timer = setTimeout(() => { img.src = '/screen.jpg?t=' + Date.now(); }, ms); };
+  let mode = 'off', timer = 0;
+  const next = ms => { clearTimeout(timer); if (mode === 'screen') timer = setTimeout(() => { img.src = '/screen.jpg?t=' + Date.now(); }, ms); };
   // clicar/arrastar no espelho controla o telefone
   let pressed = false, lastMove = 0;
   const pos = e => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
@@ -361,17 +399,27 @@ connect();
   img.addEventListener('pointerup', end('up'));
   img.addEventListener('pointercancel', end('cancel'));
   img.addEventListener('contextmenu', e => e.preventDefault());
-  img.onload = () => { img.style.display = 'block'; msg.style.display = 'none'; next(pressed ? 60 : 140); };
-  img.onerror = () => { img.style.display = 'none'; msg.style.display = 'block'; next(1000); };
+  img.onload = () => { if (mode !== 'screen') return; img.style.display = 'block'; msg.style.display = 'none'; next(pressed ? 60 : 140); };
+  img.onerror = () => { if (mode !== 'screen') return; img.style.display = 'none'; msg.style.display = 'block'; next(1000); };
   const apply = v => {
-    on = v; box.style.display = v ? 'block' : 'none';
-    try { localStorage.setItem('afc_mon', v ? '1' : '0'); } catch (e) {}
-    if (v) next(0); else clearTimeout(timer);
+    mode = v;
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    box.style.display = v === 'off' ? 'none' : 'block';
+    try { localStorage.setItem('afc_pv', v); } catch (e) {}
+    clearTimeout(timer);
+    img.style.display = 'none'; msg.style.display = 'none';
+    // o video so e decodificado enquanto a previa dele esta aberta
+    if (v === 'video') { vid.style.display = 'block'; if (!vid.getAttribute('src')) vid.src = '/receiver?nostats=1&mute=1&fit=contain'; }
+    else { vid.style.display = 'none'; vid.removeAttribute('src'); }
+    if (v === 'screen') next(0);
   };
-  let saved = false;
-  try { saved = localStorage.getItem('afc_mon') === '1'; } catch (e) {}
-  chk.checked = saved; apply(saved);
-  chk.addEventListener('change', () => apply(chk.checked));
+  // a previa acompanha a proporcao do video (deitado ou em pe)
+  window.pvShape = (w, h) => { if (w > 0 && h > 0) vid.style.aspectRatio = w + '/' + h; };
+  let saved = null;
+  try { saved = localStorage.getItem('afc_pv') || (localStorage.getItem('afc_mon') === '1' ? 'screen' : null); } catch (e) {}
+  // dentro do OBS a imagem ja esta na cena: la a previa comeca desligada, para nao decodificar duas vezes
+  apply(['video', 'screen', 'off'].includes(saved) ? saved : (window.obsstudio ? 'off' : 'video'));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(b.dataset.v); });
 })();
 </script>
 </body></html>

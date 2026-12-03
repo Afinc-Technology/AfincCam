@@ -52,6 +52,16 @@ ficam num dock dentro dele. Só usa TCP, então funciona por cabo USB (`adb forw
 - Redução de ruído e nitidez da câmera em três níveis; aviso quando o ISO passa do ganho analógico do sensor.
 - Pré-gravação (guarda 3, 5 ou 10 s antes de apertar gravar), timelapse e foto do quadro atual.
 - Teclas de volume configuráveis: gravar, zoom contínuo ou foco contínuo.
+- Segurar o dedo na tela abre um menu para ligar ou desligar a câmera, travar o foco no ponto e apagar a tela.
+- Com a câmera desligada (ou o telefone ausente), o OBS e a câmera do Windows recebem uma animação de espera no
+  lugar da imagem. Na fonte do OBS, `?wait=0` no endereço volta ao fundo transparente.
+- Espera automática: sem ninguém vendo a imagem, gravando ou mexendo por um tempo (10 min por padrão; ajustável ou
+  desligável no painel e no menu de segurar), a câmera se desliga para poupar bateria e volta sozinha quando alguém
+  passa a ver ou toca no telefone. Uma fonte do OBS fora de cena conta como "ninguém vendo".
+- Prévia no painel: o vídeo transmitido (sem os controles) ou a tela do telefone, com uma chave para alternar.
+- Gravações e fotos listadas no painel, para baixar para o computador ou apagar.
+- Comandos por endereço, para botões externos (Stream Deck etc.): `http://127.0.0.1:8080/do?t=rec_toggle`,
+  `cam_toggle`, `lens_next`, `photo`, `preset_index&n=1`, `preset_load&name=...`, `set&k=zoom&v=2`.
 - Tally: moldura vermelha e "NO AR" quando a câmera está na saída de programa do OBS (com o Afinc Cam para
   Windows rodando).
 - Gravação em H.264 ou H.265.
@@ -100,8 +110,19 @@ O que o aplicativo faz:
 - **OBS** (opcional): o menu da bandeja cria a fonte "Afinc Cam" na cena atual, e o aplicativo mantém o tamanho
   dela igual ao da transmissão (em pé ou deitado).
 - Inicia com o Windows e fica na bandeja.
+- A câmera "Afinc Cam" oferece 1280×720, 1920×1080 e dois formatos em pé (576×1024 e 1152×2048), a 30 fps.
+- Pela rede, a conversa com o telefone é cifrada (veja "Limitações conhecidas").
+- Atalhos de teclado que valem em qualquer programa: Ctrl+Alt+Shift+R grava, +C liga/desliga a câmera, +L troca a
+  lente, +F tira foto, +1 a +4 aplicam os quatro primeiros presets. Trocam-se em
+  `%LOCALAPPDATA%\AfincCam\config.json`.
+- Preset por cena: ao trocar de cena no OBS, se existir um preset com o mesmo nome da cena, ele é aplicado.
+- Som do telefone no Windows: o menu da bandeja toca o microfone do telefone numa saída de som à sua escolha.
+  Apontado para um cabo de áudio virtual (por exemplo o VB-CABLE), a outra ponta do cabo vira microfone no Meet,
+  Teams e Zoom. O Afinc Cam não instala um microfone próprio: o Windows só aceita driver de áudio assinado pela
+  Microsoft.
 
-Limites: Windows 11; a câmera é fixa em 1280×720 a 30 fps, só vídeo; os primeiros instantes depois de abrir a
+Limites: Windows 11; a câmera é só vídeo, a 30 fps; os formatos em pé têm larguras fora do comum de propósito
+(programas que leem por DirectShow, como o OBS, entortam a imagem em 720 e 1080 de largura); os primeiros instantes depois de abrir a
 câmera (cerca de um quarto de segundo) saem pretos; ao acender a tela pelo PC o telefone volta na tela de bloqueio (em Xiaomi, a permissão
 "Mostrar na tela de bloqueio" do app evita isso); o instalador ainda não é assinado, então o Windows mostra o
 aviso do SmartScreen.
@@ -171,8 +192,11 @@ Variáveis: `AFINCCAM_SOURCE` (nome da fonte no OBS), `AFINCCAM_OBS`, `AFINCCAM_
 - Pela rede, só entra quem foi pareado: o telefone mostra um código de 6 dígitos, o computador o informa uma vez e
   recebe uma chave própria (guardada cifrada no Windows). Cinco códigos errados travam as tentativas por um minuto;
   **CONEXÃO → NOVO CÓDIGO** no telefone desfaz todos os pareamentos. Pelo cabo USB não há código.
-- O tráfego não é criptografado: o pareamento impede que outros controlem ou vejam a câmera, mas numa rede que você
-  não controla alguém ainda poderia escutar o vídeo. Nesse caso, prefira o cabo.
+- Pela rede, o Afinc Cam para Windows fala com o telefone por um canal cifrado (porta 8444: troca de chaves ECDH
+  P-256, AES-256-GCM, chaves amarradas à chave do pareamento, que nunca passa pela rede). O momento de digitar o
+  código é protegido contra quem escuta, mas não contra alguém que se ponha no meio da conexão naquele instante:
+  pareie numa rede sua. A porta 8080 continua aberta sem cifra para um navegador de outro computador que tenha
+  pareado direto; quem usa só o aplicativo do Windows não passa por ela.
 - Por Wi-Fi, a fonte do OBS e o painel devem usar o endereço local do Afinc Cam para Windows
   (`http://127.0.0.1:8080`); o navegador só libera o decodificador de vídeo em endereço local.
 - Se o OBS desligar a aceleração do navegador para a sua placa de vídeo, o custo de decodificação

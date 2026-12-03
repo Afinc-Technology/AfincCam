@@ -17,8 +17,16 @@ public sealed class Feeder : IDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, Shared.FeedPort);
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
-    private readonly byte[] _latest = new byte[Shared.FrameBytes];
-    private long _latestAt, _lastRequest = -100000;
+    private readonly byte[] _latest = new byte[Shared.MaxFrameBytes];
+    private int _latestFmt = -1;
+    private volatile int _format;
+
+    /// <summary>Formato que o programa que usa a camera pediu (indice em Shared.FormatW/H).</summary>
+    public int Format => _format;
+    private long _latestAt, _realAt = -100000, _lastRequest = -100000;
+
+    /// <summary>O telefone nao manda imagem ha um tempo (camera desligada ou telefone ausente).</summary>
+    public bool Stale => Environment.TickCount64 - Interlocked.Read(ref _realAt) > 1500;
 
     /// <summary>Algum programa esta lendo a camera agora.</summary>
     public bool InUse => Environment.TickCount64 - Interlocked.Read(ref _lastRequest) < 2000;
@@ -34,10 +42,11 @@ public sealed class Feeder : IDisposable
     /// <summary>Um programa acabou de abrir a camera (depois de um tempo parada): hora de comecar a decodificar.</summary>
     public event Action? Wake;
 
-    /// <summary>Um quadro NV12 novo, vindo do decodificador.</summary>
-    public void Push(nint frame)
+    /// <summary>Um quadro NV12 novo, vindo do decodificador. real = imagem do telefone (e nao a animacao de espera).</summary>
+    public void Push(nint frame, bool real, int fmt)
     {
-        lock (_gate) { Marshal.Copy(frame, _latest, 0, Shared.FrameBytes); _latestAt = Environment.TickCount64; }
+        lock (_gate) { Marshal.Copy(frame, _latest, 0, Shared.BytesOf(fmt)); _latestFmt = fmt; _latestAt = Environment.TickCount64; }
+        if (real) Interlocked.Exchange(ref _realAt, Environment.TickCount64);
     }
 
     private async Task AcceptLoop()
@@ -49,7 +58,7 @@ public sealed class Feeder : IDisposable
         }
     }
 
-    // protocolo: o driver manda 1 byte; a resposta e [1][quadro NV12] ou [0] quando ainda nao ha imagem
+    // protocolo: o driver manda 1 byte (formato + 1); a resposta e [1][quadro NV12 nesse formato] ou [0] quando ainda nao ha imagem
     private void Serve(TcpClient client)
     {
         using (client)
@@ -58,19 +67,22 @@ public sealed class Feeder : IDisposable
             {
                 client.NoDelay = true;
                 var s = client.GetStream();
-                var buf = new byte[1 + Shared.FrameBytes];
+                var buf = new byte[1 + Shared.MaxFrameBytes];
                 while (!_stop.IsCancellationRequested)
                 {
-                    if (s.ReadByte() < 0) break;
+                    int ask = s.ReadByte();
+                    if (ask < 0) break;
+                    int fmt = Math.Clamp(ask - 1, 0, Shared.FormatCount - 1);
+                    _format = fmt;
                     long before = Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
                     if (Environment.TickCount64 - before >= IdleMs) { try { Wake?.Invoke(); } catch { } }
                     bool fresh;
                     lock (_gate)
                     {
-                        fresh = Environment.TickCount64 - _latestAt < 3000;
-                        if (fresh) Buffer.BlockCopy(_latest, 0, buf, 1, Shared.FrameBytes);
+                        fresh = _latestFmt == fmt && Environment.TickCount64 - _latestAt < 3000;
+                        if (fresh) Buffer.BlockCopy(_latest, 0, buf, 1, Shared.BytesOf(fmt));
                     }
-                    if (fresh) { buf[0] = 1; s.Write(buf, 0, buf.Length); }
+                    if (fresh) { buf[0] = 1; s.Write(buf, 0, 1 + Shared.BytesOf(fmt)); }
                     else s.WriteByte(0);
                 }
             }
@@ -98,6 +110,12 @@ public sealed class WebDecoder : IDisposable
     private CoreWebView2SharedBuffer? _buffer;
     private bool _ready;
     private string? _running;
+    private int _sentFmt = -1;
+    // sem imagem do telefone e com algum programa lendo a camera: pede a animacao de espera, 15 vezes por segundo
+    private readonly System.Windows.Forms.Timer _wait = new() { Interval = 66 };
+
+    /// <summary>O telefone esta conectado (muda o texto da animacao de espera).</summary>
+    public bool PhoneThere { get; set; }
 
     public string? Error { get; private set; }
 
@@ -106,6 +124,14 @@ public sealed class WebDecoder : IDisposable
         _feeder = feeder;
         _form.Controls.Add(_web);
         _form.Load += async (_, _) => await Init();
+        _wait.Tick += (_, _) =>
+        {
+            if (!_ready) return;
+            SendFormat();
+            if (!_feeder.Wanted || !_feeder.Stale) return;
+            try { _web.CoreWebView2.PostWebMessageAsJson("{\"cmd\":\"wait\",\"msg\":\"" + (PhoneThere ? "CÂMERA EM ESPERA" : "AGUARDANDO O TELEFONE") + "\"}"); } catch { }
+        };
+        _wait.Start();
         _form.Show();
     }
 
@@ -123,14 +149,18 @@ public sealed class WebDecoder : IDisposable
             core.WebMessageReceived += (_, e) =>
             {
                 var b = _buffer;
-                if (b == null || !int.TryParse(e.WebMessageAsJson, out int slot) || slot is < 0 or > 1) return;
-                _feeder.Push(b.Buffer + slot * Shared.FrameBytes);
+                // a pagina avisa: bit 0 = posicao na memoria, bit 1 = animacao de espera, o resto = formato do quadro
+                if (b == null || !int.TryParse(e.WebMessageAsJson, out int m) || m < 0) return;
+                int fmt = m >> 2;
+                if (fmt >= Shared.FormatCount) return;
+                _feeder.Push(b.Buffer + (m & 1) * Shared.MaxFrameBytes, (m & 2) == 0, fmt);
             };
             core.NavigationCompleted += (_, e) =>
             {
                 if (!e.IsSuccess) { Error = "o decodificador não carregou"; return; }
                 _buffer?.Dispose();
-                _buffer = env.CreateSharedBuffer((ulong)(2 * Shared.FrameBytes));
+                _buffer = env.CreateSharedBuffer((ulong)(2 * Shared.MaxFrameBytes));
+                _sentFmt = -1;
                 core.PostSharedBufferToScript(_buffer, CoreWebView2SharedBufferAccess.ReadWrite, "");
                 _ready = true;
                 var want = _running; _running = null;
@@ -139,6 +169,19 @@ public sealed class WebDecoder : IDisposable
             core.Navigate("https://afinccam.app/decoder.html");
         }
         catch (Exception e) { Error = "WebView2: " + e.Message; }
+    }
+
+    /// <summary>Diz a pagina em que tamanho o programa quer a imagem (so quando muda).</summary>
+    private void SendFormat()
+    {
+        int f = _feeder.Format;
+        if (f == _sentFmt) return;
+        try
+        {
+            _web.CoreWebView2.PostWebMessageAsJson("{\"cmd\":\"size\",\"fmt\":" + f + ",\"w\":" + Shared.FormatW[f] + ",\"h\":" + Shared.FormatH[f] + "}");
+            _sentFmt = f;
+        }
+        catch { }
     }
 
     /// <summary>Decodificar o video deste telefone (host:porta), ou parar (null).</summary>
@@ -158,6 +201,7 @@ public sealed class WebDecoder : IDisposable
 
     public void Dispose()
     {
+        try { _wait.Dispose(); } catch { }
         try { _buffer?.Dispose(); } catch { }
         try { _form.Close(); } catch { }
     }
