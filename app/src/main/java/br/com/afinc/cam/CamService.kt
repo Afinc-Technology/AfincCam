@@ -286,7 +286,7 @@ class CamService : Service() {
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
         put("camOn", engine.enabled); put("standby", screenStandby)
-        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers()); put("net", netOn)
+        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers()); put("net", netOn); put("test", engine.testPattern)
         put("temp", batteryTemp().toDouble()); put("thermal", thermal())
         registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
             val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
@@ -361,6 +361,7 @@ class CamService : Service() {
         when (j.optString("t")) {
             "auto_off" -> setAutoOff(j.optInt("min", 10))
             "net" -> setNet(j.optBoolean("on", false))
+            "test" -> main.post { engine.testPattern = j.optBoolean("on", false); broadcastState() }
             "rec_toggle" -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
             "cam_toggle" -> main.post { setCam(!engine.enabled) }
             // preset pela posicao na lista (1 = primeiro, em ordem alfabetica)

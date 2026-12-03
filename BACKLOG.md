@@ -1,6 +1,6 @@
 # Backlog do Afinc Cam
 
-Versão fechada: **1.4.2** (03/12/2026). O que está aqui ficou para depois; nada disto está em andamento.
+Versão fechada: **1.4.3** (03/12/2026). O que está aqui ficou para depois; nada disto está em andamento.
 
 ## Antes de tornar o repositório público
 
@@ -41,7 +41,8 @@ Recursos entregues, mas ainda não vistos funcionando de ponta a ponta:
 - **100% gratuito, e sempre será. Sem anúncios.** Nenhum item deste backlog pode virar recurso pago, versão
   "pro" ou espaço de propaganda.
 - **Foco em gravação e transmissão com o OBS.** Usar como webcam em reuniões é consequência, não o objetivo.
-- **Origem:** aproveitar telefones antigos, sem atualizações, mas com boas câmeras.
+- **Origem:** a Afinc precisava de uma câmera boa para gravar, transmitir e fazer o marketing do OrquestraShop
+  (produto para vendedores de e-commerce), e havia um telefone antigo, sem atualizações, mas com boas câmeras.
 
 ## Próxima frente: versão para iPhone
 

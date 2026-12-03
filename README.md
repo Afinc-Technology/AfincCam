@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/logo.png" width="112" alt="Logo do Afinc Cam"></p>
+
 # Afinc Cam
 
 Transforma um telefone Android em câmera de gravação e transmissão para o OBS, com baixa latência e controles
@@ -18,12 +20,33 @@ recebe o vídeo pronto, por cabo USB.
 
 ## Por que existe
 
-O Afinc Cam nasceu de um telefone velho, que já não recebia atualizações do fabricante, mas tinha ótimas câmeras.
-Em vez de aposentá-lo, a ideia foi dar poderes a essas câmeras: controle manual de verdade, ferramentas de
-monitoração e uma ligação de baixa latência com o OBS, para usar o aparelho em transmissões e gravações.
+O Afinc Cam nasceu de duas coisas que se encontraram.
+
+A primeira foi uma necessidade: na Afinc Technology, precisávamos de uma câmera boa para gravar, transmitir e
+fazer o marketing do [OrquestraShop](https://www.orquestrashop.com.br), nosso produto para vendedores de e-commerce.
+
+A segunda foi um telefone velho, que já não recebia atualizações do fabricante, mas tinha ótimas câmeras. Em vez
+de aposentá-lo e comprar uma câmera, a ideia foi dar poderes às que ele já tinha: controle manual de verdade,
+ferramentas de monitoração e uma ligação de baixa latência com o OBS.
 
 Se você tem um telefone assim parado numa gaveta, ele provavelmente filma melhor do que a webcam do seu
 computador. O Afinc Cam é para aproveitá-lo.
+
+## Como é
+
+Nas imagens abaixo, o quadriculado é o padrão de teste do app, no lugar da imagem da câmera.
+
+A tela do telefone, com as leituras no topo, as ferramentas no rodapé e a roleta de ajuste à direita (aqui, a de ISO):
+
+![Tela do telefone com os controles e a roleta de ISO](docs/img/telefone-controles.jpg)
+
+Com os escopos ligados: histograma e medidor de áudio à esquerda, waveform e vectorscope à direita:
+
+![Tela do telefone com histograma, waveform e vectorscope](docs/img/telefone-escopos.jpg)
+
+O painel do Afinc Cam para Windows (o mesmo que entra como dock no OBS), com a prévia do vídeo transmitido:
+
+<img src="docs/img/painel.jpg" width="380" alt="Painel de controle com a prévia do vídeo transmitido">
 
 ## O que você precisa
 
@@ -114,6 +137,8 @@ o app no telefone, recarrega a fonte quando a câmera volta e ajusta o tamanho d
 ### No OBS
 - Vídeo sem buffer em nenhuma etapa, com medição de latência ao vivo.
 - Dock com todos os controles, a prévia do vídeo transmitido ou o espelho clicável da tela do telefone.
+- Padrão de teste: um quadriculado no lugar da imagem da câmera (na tela, na transmissão e na gravação), para
+  montar a cena sem expor o que a câmera vê. Liga-se no painel e desliga sozinho ao reabrir o app.
 - Com a câmera desligada ou o telefone ausente, a fonte mostra uma animação de espera (`?wait=0` no endereço volta
   ao fundo transparente).
 
@@ -246,7 +271,7 @@ ligada nas opções do desenvolvedor.
 Requisitos: .NET 10 SDK, Inno Setup 6, o `adb` (Android platform-tools) e o APK já compilado.
 
 ```
-windows\montar-instalador.cmd -Versao 1.4.2     # gera windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.4.3     # gera windows\dist\AfincCam-Setup.exe
 ```
 
 O driver roda dentro do serviço de câmeras do Windows e precisa ser registrado como administrador; por isso o

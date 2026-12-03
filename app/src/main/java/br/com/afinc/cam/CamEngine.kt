@@ -297,6 +297,13 @@ class CamEngine(
 
     /** false = camera solta (sem imagem, sem gasto), mas o app segue respondendo para religar a distancia. */
     @Volatile var enabled = true
+    /**
+     * Padrao de teste: um quadriculado no lugar da imagem da camera, na tela, na transmissao e na gravacao. Serve
+     * para montar a cena no OBS ou mostrar os controles sem expor o que a camera ve. Nao fica guardado: ao
+     * reabrir o app, volta a imagem da camera.
+     */
+    @Volatile var testPattern = false
+
     fun setCameraOn(on: Boolean) { enabled = on; eng.post { close(); if (on) open() else onChange() } }
     fun start() = eng.post { micChanged(); lutChanged(); if (enabled) open() }
     fun stop() = eng.post { close() }
@@ -978,7 +985,7 @@ class CamEngine(
         uniform samplerExternalOES uCam; uniform sampler2D uBlur; uniform sampler2D uMask;
         uniform mat4 uSt; uniform float uBlurOn; uniform vec3 uBCS; uniform float uSharp; uniform vec2 uTexel;
         uniform vec3 uA; uniform vec3 uB; uniform float uMir; uniform float uPeak; uniform float uZebra; uniform float uFalse;
-        uniform sampler2D uLut; uniform float uLutN; uniform float uLutOn; uniform float uFlat;
+        uniform sampler2D uLut; uniform float uLutN; uniform float uLutOn; uniform float uFlat; uniform float uTest;
         varying vec2 vUv;
         // LUT 3D guardada como N fatias de azul lado a lado; interpola entre as duas fatias vizinhas
         vec3 lut3(vec3 c){
@@ -987,7 +994,11 @@ class CamEngine(
           return mix(texture2D(uLut, vec2(uv.x+b0/n, uv.y)).rgb, texture2D(uLut, vec2(uv.x+b1/n, uv.y)).rgb, bz-b0);
         }
         vec2 src(vec2 o){ vec3 p = vec3(o,1.0); return vec2(dot(p,uA),dot(p,uB)); }
-        vec3 cam(vec2 uv){ return texture2D(uCam, (uSt*vec4(src(uv),0.0,1.0)).xy).rgb; }
+        // padrao de teste: um quadriculado cinza no lugar da imagem da camera (quadrados de 120 pontos da saida)
+        vec3 cam(vec2 uv){
+          if (uTest > 0.5) { vec2 g = floor(uv / (uTexel * 120.0)); return vec3(mod(g.x + g.y, 2.0) < 0.5 ? 0.74 : 0.46); }
+          return texture2D(uCam, (uSt*vec4(src(uv),0.0,1.0)).xy).rgb;
+        }
         void main(){
           vec3 c = cam(vUv);
           float edge = 0.0;
@@ -1297,6 +1308,7 @@ class CamEngine(
                 s.brightness.toFloat(), s.contrast.toFloat(), s.saturation.toFloat())
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uSharp"), s.sharpen.toFloat())
             GLES20.glUniform2f(GLES20.glGetUniformLocation(pFinal, "uTexel"), 1f / outW, 1f / outH)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uTest"), if (testPattern) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uPeak"), 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uZebra"), 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uFalse"), 0f)

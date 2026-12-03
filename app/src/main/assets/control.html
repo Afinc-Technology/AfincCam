@@ -166,6 +166,7 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
   <div class="row"><label>Bitrate</label><input type="range" id="bitrate" min="1000" max="30000" step="500"><output id="bitrate_o"></output></div>
   <div class="row"><label class="chk"><input type="checkbox" id="micLive">Microfone do telefone no OBS</label></div>
   <div class="row"><label class="chk" title="Desligado, o telefone só conecta pelo cabo USB e não responde na rede"><input type="checkbox" id="net">Aceitar conexão por Wi-Fi</label></div>
+  <div class="row"><label class="chk" title="Troca a imagem da câmera por um quadriculado, na tela do telefone, na transmissão e na gravação. Para montar a cena ou mostrar os controles sem expor o que a câmera vê. Desliga sozinho ao reabrir o app"><input type="checkbox" id="test">Padrão de teste (quadriculado)</label></div>
 </section>
 
 <section><h2>Áudio</h2>
@@ -215,6 +216,7 @@ $('micSource').addEventListener('change', () => set('micSource', $('micSource').
 ['preRoll', 'lapse'].forEach(k => $(k).addEventListener('change', () => set(k, +$(k).value)));
 $('autoOff').addEventListener('change', () => send({t: 'auto_off', min: +$('autoOff').value}));
 $('net').addEventListener('change', () => send({t: 'net', on: $('net').checked}));
+$('test').addEventListener('change', () => send({t: 'test', on: $('test').checked}));
 
 // Gravacoes e fotos guardadas no telefone: baixar para o computador ou apagar.
 const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
@@ -352,6 +354,7 @@ function render() {
 function renderLive(l) {
   if (window.pvShape) window.pvShape(l.w, l.h);
   if (typeof l.net === 'boolean') $('net').checked = l.net;
+  if (typeof l.test === 'boolean') $('test').checked = l.test;
   if (document.activeElement !== $('autoOff') && typeof l.autoOff === 'number') $('autoOff').value = String(l.autoOff);
   LIVE = l || {};
   $('conn').classList.toggle('on', !!l.running); $('conn').lastElementChild.textContent = l.running ? 'no ar' : 'parada';
