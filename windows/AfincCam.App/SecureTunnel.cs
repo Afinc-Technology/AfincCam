@@ -13,7 +13,7 @@ namespace AfincCam.App;
 /// </summary>
 public static class SecureTunnel
 {
-    public const int Port = 8444;
+    public const int Port = Proto.SecurePort;
     private const int MaxBlock = 1 << 17;
 
     /// <summary>Liga os dois lados ate um deles fechar. token = chave do pareamento, ou null antes de parear.</summary>

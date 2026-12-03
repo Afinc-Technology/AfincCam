@@ -111,10 +111,12 @@ function scalePlane(src, sOff, sStride, sStep, sw, sh, dst, dOff, dStride, dStep
 }
 
 // medidas para o registro do aplicativo: quadros que chegaram do decodificador, quantos foram entregues, e o tempo de cada etapa
-const stat = {inF: 0, outF: 0, drop: 0, copy: 0, scale: 0, fmt: "", size: ""};
+const stat = {inF: 0, outF: 0, drop: 0, copy: 0, scale: 0, fmt: "", size: "", first: 0, last: 0};
 setInterval(() => {
-  if (stat.inF) chrome.webview.postMessage({stat: `decodificados ${(stat.inF / 60).toFixed(0)}/s, entregues ${(stat.outF / 60).toFixed(0)}/s, descartados ${(stat.drop / 60).toFixed(0)}/s, preparo ${(stat.copy / Math.max(1, stat.outF)).toFixed(1)} ms, leitura ${(stat.scale / Math.max(1, stat.outF)).toFixed(1)} ms, ${stat.fmt} ${stat.size} -> ${W}x${H}${fastOff ? ", caminho comum" : ""}`});
-  stat.inF = stat.outF = stat.drop = stat.copy = stat.scale = 0;
+  // a taxa vale para o trecho em que houve quadros (da primeira a ultima chegada), nao para o minuto inteiro
+  const secs = Math.max(1, (stat.last - stat.first) / 1000);
+  if (stat.inF) chrome.webview.postMessage({stat: `decodificados ${(stat.inF / secs).toFixed(0)}/s, entregues ${(stat.outF / secs).toFixed(0)}/s, descartados ${(stat.drop / secs).toFixed(0)}/s, em ${secs.toFixed(0)} s, preparo ${(stat.copy / Math.max(1, stat.outF)).toFixed(1)} ms, leitura ${(stat.scale / Math.max(1, stat.outF)).toFixed(1)} ms, ${stat.fmt} ${stat.size} -> ${W}x${H}${fastOff ? ", caminho comum" : ""}`});
+  stat.inF = stat.outF = stat.drop = stat.copy = stat.scale = 0; stat.first = stat.last = 0;
 }, 60000);
 
 async function fastCopy(f) {
@@ -233,7 +235,7 @@ function glFrame(f) {
 }
 
 function onFrame(f) {
-  stat.inF++;
+  stat.inF++; stat.last = performance.now(); if (!stat.first) stat.first = stat.last;
   if (!glOff && shared && !(W & 3) && !(H & 1)) {
     try { glFrame(f); f.close(); return; }
     catch (e) { glOff = true; chrome.webview.postMessage({stat: 'placa de video indisponivel (' + (e && e.message || e) + '); usando o processador'}); }

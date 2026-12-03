@@ -36,7 +36,7 @@ class WsClient(private val sock: Socket, val path: String) {
                 for (b in m) out.write(b)
                 if (q.isEmpty()) out.flush()
             }
-        } catch (_: Exception) {
+        } catch (err: Exception) { Diag.e(err);
         } finally { close() }
     }
 
@@ -84,10 +84,12 @@ class Server(
     @Volatile var netOn = false
     /** Comando simples por HTTP (GET /do?t=...), para atalhos de teclado e botoes externos. */
     @Volatile var onDo: ((org.json.JSONObject) -> Unit)? = null
+    /** Texto de diagnostico (GET /diag): aparelho, versao, lentes, ajustes e as ultimas ocorrencias. */
+    @Volatile var diagText: (() -> String)? = null
     /** Arquivos gravados: abrir (devolve o conteudo, o tamanho e o nome) e apagar. */
     @Volatile var openFile: ((String, Long) -> Triple<InputStream, Long, String>?)? = null
     @Volatile var deleteFile: ((String, Long) -> Boolean)? = null
-    companion object { const val DISCOVERY_PORT = 8095; const val GUEST_PORT = 8081 }
+    companion object { const val DISCOVERY_PORT = Proto.DISCOVERY_PORT; const val GUEST_PORT = Proto.GUEST_PORT }
     private var guest: ServerSocket? = null
     val audios = CopyOnWriteArrayList<WsClient>()
     /** Quantos estao de fato vendo a imagem agora. */
@@ -121,7 +123,7 @@ class Server(
                         ds.send(DatagramPacket(r, r.size, p.address, p.port))
                     }
                 }
-            } catch (_: Exception) {
+            } catch (err: Exception) { Diag.e(err);
             }
         }
         thread(name = "srv-accept", isDaemon = true) {
@@ -129,7 +131,7 @@ class Server(
                 try {
                     val c = s.accept()
                     thread(name = "srv-conn", isDaemon = true) { handle(c, true) }
-                } catch (_: Exception) { if (running) Thread.sleep(100) }
+                } catch (err: Exception) { Diag.e(err); if (running) Thread.sleep(100) }
             }
         }
         // Porta interna (so dentro do telefone) para quem chega pelo canal cifrado ainda sem pareamento:
@@ -144,10 +146,10 @@ class Server(
                     try {
                         val c = g.accept()
                         thread(name = "srv-conn", isDaemon = true) { handle(c, false) }
-                    } catch (_: Exception) { if (running) Thread.sleep(100) }
+                    } catch (err: Exception) { Diag.e(err); if (running) Thread.sleep(100) }
                 }
             }
-        } catch (_: Exception) {
+        } catch (err: Exception) { Diag.e(err);
         }
     }
 
@@ -207,32 +209,7 @@ class Server(
     }
 
     private fun param(query: String, name: String): String? =
-        query.split('&').firstOrNull { it.startsWith("$name=") }?.substring(name.length + 1)?.let { try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it } }
-
-    // ---- de onde vem o pedido
-    // O endereco local (127.0.0.1:8080) e alcancavel por qualquer pagina aberta no navegador do computador. Sem
-    // conferir a origem, um site qualquer conseguiria ver a camera e controla-la. Entao so entram:
-    //  - programas (o Afinc Cam do computador, o adb, scripts): nao mandam "Origin";
-    //  - as paginas do proprio Afinc Cam (mesma origem) e a pagina interna do aplicativo do Windows;
-    //  - paginas servidas no proprio computador (localhost), para quem desenvolve.
-    // O nome pedido (Host) tem de ser um endereco numerico ou "localhost": isso barra o truque de apontar um
-    // dominio de fora para 127.0.0.1.
-    private val numericHost = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
-    private fun hostOnly(h: String) = if (h.startsWith("[")) h.substringBefore("]") + "]" else h.substringBefore(':')
-    private fun localName(n: String) = n == "127.0.0.1" || n == "localhost" || n == "[::1]"
-
-    /** Devolve null se o pedido pode entrar, ou o motivo da recusa. */
-    private fun refuse(headers: Map<String, String>): String? {
-        val host = headers["host"] ?: ""
-        val name = hostOnly(host)
-        if (name.isNotEmpty() && !localName(name) && !numericHost.matches(name)) return "nome de host nao aceito"
-        val origin = headers["origin"]
-        if (origin == null) return if (headers["sec-fetch-site"] == "cross-site") "pedido vindo de outro site" else null
-        if (origin == "https://afinccam.app") return null
-        if (!origin.startsWith("http://")) return "origem nao aceita"
-        val o = origin.removePrefix("http://")
-        return if (o == host || localName(hostOnly(o))) null else "origem nao aceita"
-    }
+        query.split('&').firstOrNull { it.startsWith("$name=") }?.substring(name.length + 1)?.let { try { java.net.URLDecoder.decode(it, "UTF-8") } catch (err: Exception) { Diag.e(err); it } }
 
     private fun handle(sock: Socket, trustLocal: Boolean) {
         var client: WsClient? = null
@@ -252,7 +229,7 @@ class Server(
                 val i = l.indexOf(':')
                 if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
             }
-            refuse(headers)?.let { why -> send(sock, 403, "text/plain; charset=utf-8", why.toByteArray()); return }
+            Requests.refuse(headers)?.let { why -> send(sock, 403, "text/plain; charset=utf-8", why.toByteArray()); return }
             // quem passou e veio de uma pagina aceita pode ler a resposta; os demais nao recebem essa permissao
             val cors = headers["origin"]?.let { "Access-Control-Allow-Origin: $it\r\nVary: Origin\r\n" } ?: ""
             // Pelo cabo (tunel adb) a conexao chega como local e entra direto. Pela rede, precisa da chave do
@@ -286,18 +263,14 @@ class Server(
                 send(sock, 200, "text/plain; charset=utf-8", "ok".toByteArray())
                 return
             }
+            if (path == "/diag") {
+                send(sock, 200, "text/plain; charset=utf-8", (try { diagText?.invoke() } catch (err: Exception) { err.toString() } ?: "").toByteArray(), cors)
+                return
+            }
             if (path == "/do") {
-                val j = org.json.JSONObject()
-                for (kv in query.split('&')) {
-                    val i = kv.indexOf('='); if (i <= 0) continue
-                    val k = kv.substring(0, i)
-                    val v = try { java.net.URLDecoder.decode(kv.substring(i + 1), "UTF-8") } catch (_: Exception) { kv.substring(i + 1) }
-                    // numeros e sim/nao viram o tipo certo; o resto fica texto
-                    if (k == "name") j.put(k, v)
-                    else j.put(k, when { v == "true" || v == "false" -> v == "true"; v.toDoubleOrNull() != null -> v.toDouble(); else -> v })
-                }
+                val j = Requests.parseDo(query)
                 val ok = j.optString("t").isNotEmpty() && onDo != null
-                if (ok) try { onDo?.invoke(j) } catch (_: Exception) {}
+                if (ok) try { onDo?.invoke(j) } catch (err: Exception) { Diag.e(err) }
                 send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "falta o comando (t=)").toByteArray(), cors)
                 return
             }
@@ -305,11 +278,11 @@ class Server(
                 val kind = param(query, "kind") ?: "v"
                 val id = param(query, "id")?.toLongOrNull() ?: -1
                 if (path == "/file_del") {
-                    val ok = try { deleteFile?.invoke(kind, id) == true } catch (_: Exception) { false }
+                    val ok = try { deleteFile?.invoke(kind, id) == true } catch (err: Exception) { Diag.e(err); false }
                     send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "nao encontrado").toByteArray())
                     return
                 }
-                val f = try { openFile?.invoke(kind, id) } catch (_: Exception) { null }
+                val f = try { openFile?.invoke(kind, id) } catch (err: Exception) { Diag.e(err); null }
                 if (f == null) { send(sock, 404, "text/plain; charset=utf-8", "nao encontrado".toByteArray()); return }
                 f.first.use { src ->
                     val o = BufferedOutputStream(sock.getOutputStream(), 1 shl 16)
@@ -340,7 +313,7 @@ class Server(
             } else {
                 serveHttp(sock, path, cors)
             }
-        } catch (_: Exception) {
+        } catch (err: Exception) { Diag.e(err);
         } finally {
             client?.let { it.close(); streams.remove(it); controls.remove(it); audios.remove(it) }
             try { sock.close() } catch (_: Exception) {}
@@ -363,7 +336,7 @@ class Server(
             readFully(ins, data)
             if (masked) for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
             when (op) {
-                1 -> try { onText(c, String(data)) } catch (_: Exception) {}
+                1 -> try { onText(c, String(data)) } catch (err: Exception) { Diag.e(err) }
                 8 -> return
                 9 -> c.sendPong(data)
             }
@@ -391,7 +364,7 @@ class Server(
             body = assets.open(asset).use { it.readBytes() }
             type = "text/html; charset=utf-8"
         } else if (path == "/screen.jpg") {
-            body = try { screenJpeg?.invoke() } catch (_: Exception) { null }
+            body = try { screenJpeg?.invoke() } catch (err: Exception) { Diag.e(err); null }
             type = "image/jpeg"
         } else {
             body = httpJson(path)?.toByteArray()

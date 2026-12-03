@@ -87,7 +87,7 @@ public sealed class Feeder : IDisposable
                     int fmt = Math.Clamp(ask - 1, 0, Shared.FormatCount - 1);
                     _format = fmt;
                     long before = Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
-                    if (Environment.TickCount64 - before >= IdleMs) { try { Wake?.Invoke(); } catch { } }
+                    if (Environment.TickCount64 - before >= IdleMs) { try { Wake?.Invoke(); } catch (Exception err) { Tools.Log("Feeder: " + err.GetType().Name + ": " + err.Message); } }
                     bool fresh;
                     lock (_gate)
                     {
@@ -195,7 +195,7 @@ public sealed class WebDecoder : IDisposable
             _web.CoreWebView2.PostWebMessageAsJson("{\"cmd\":\"size\",\"fmt\":" + f + ",\"w\":" + Shared.FormatW[f] + ",\"h\":" + Shared.FormatH[f] + "}");
             _sentFmt = f;
         }
-        catch { }
+        catch (Exception err) { Tools.Log("Feeder: " + err.GetType().Name + ": " + err.Message); }
     }
 
     /// <summary>Decodificar o video deste telefone (host:porta), ou parar (null).</summary>
@@ -210,7 +210,7 @@ public sealed class WebDecoder : IDisposable
                 ? "{\"cmd\":\"start\",\"host\":\"" + host + "\"}"
                 : "{\"cmd\":\"stop\"}");
         }
-        catch { }
+        catch (Exception err) { Tools.Log("Feeder: " + err.GetType().Name + ": " + err.Message); }
     }
 
     public void Dispose()

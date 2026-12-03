@@ -22,10 +22,10 @@ object Lenses {
         // Lista publica + cameras fisicas das logicas + ids nao anunciados: varios fabricantes (Xiaomi, por
         // exemplo) so listam principal e frontal, mas a ultrawide e a macro abrem pelo id.
         val ids = LinkedHashSet<String>()
-        try { ids.addAll(cm.cameraIdList) } catch (_: Exception) {}
+        try { ids.addAll(cm.cameraIdList) } catch (err: Exception) { Diag.e(err) }
         for (id in ids.toList()) try {
             if (android.os.Build.VERSION.SDK_INT >= 28) ids.addAll(cm.getCameraCharacteristics(id).physicalCameraIds)
-        } catch (_: Exception) {}
+        } catch (err: Exception) { Diag.e(err) }
         for (n in 0..15) ids.add(n.toString())
         for (id in ids) {
             try {
@@ -41,8 +41,11 @@ object Lenses {
                 val mp = if (px != null) px.width.toDouble() * px.height / 1e6 else 0.0
                 val logical = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)
                 raws.add(Raw(id, facing, focal, fov, mp, logical))
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // esperado: a maioria dos numeros testados nao existe no aparelho
+            }
         }
+        Diag.i("lentes: ids que responderam: " + raws.joinToString(" ") { it.id })
         // mesma lente repetida (id logico ou apelido): fica a fisica de menor id
         val unique = raws.groupBy { Triple(it.facing, Math.round(it.focal * 100), Math.round(it.mp)) }
             .map { (_, g) -> g.sortedWith(compareBy<Raw>({ it.logical }, { it.id.toIntOrNull() ?: 999 })).first() }

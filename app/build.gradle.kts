@@ -9,8 +9,8 @@ android {
         applicationId = "br.com.afinc.cam"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10500
-        versionName = "1.5.0"
+        versionCode = 10600
+        versionName = "1.6.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,4 +20,7 @@ android {
 }
 dependencies {
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    // testes da logica pura (traducao, regras de pedidos, cifra do canal), que rodam no computador, sem telefone
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -22,7 +22,7 @@ import org.json.JSONObject
 /** Servico em primeiro plano: mantem camera + servidor vivos com a tela apagada ou o app em segundo plano. */
 class CamService : Service() {
     companion object {
-        const val PORT = 8080
+        const val PORT = Proto.HTTP_PORT
         @Volatile var instance: CamService? = null
     }
 
@@ -65,8 +65,8 @@ class CamService : Service() {
         wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "afinccam:stream").apply { acquire() }
 
-        try { prefs.getString("settings", null)?.let { settings.load(JSONObject(it)) } } catch (_: Exception) {}
-        try { prefs.getString("presets", null)?.let { presets = JSONObject(it) } } catch (_: Exception) {}
+        try { prefs.getString("settings", null)?.let { settings.load(JSONObject(it)) } } catch (err: Exception) { Diag.e(err) }
+        try { prefs.getString("presets", null)?.let { presets = JSONObject(it) } } catch (err: Exception) { Diag.e(err) }
 
         auth = Auth(this)
         server = Server(PORT, assets, ::onText, ::onJoin, ::httpJson, auth)
@@ -75,6 +75,7 @@ class CamService : Service() {
         secure = Secure(auth, PORT, Server.GUEST_PORT)
         try { secure.start() } catch (e: Exception) { Log.e("AfincCam", "canal cifrado nao abriu", e) }
         server.onDo = { j -> command(null, j) }
+        server.diagText = ::diagText
         server.openFile = ::openFile
         server.deleteFile = ::deleteFile
         applyNet(prefs.getBoolean("net", false))
@@ -182,6 +183,24 @@ class CamService : Service() {
         }
     }
 
+    // ---- diagnostico: um texto para copiar e enviar quando algo nao funciona. Nao leva codigo de pareamento, chaves
+    // nem nomes de arquivos; so o aparelho, a versao, o que a camera oferece, os ajustes e as ultimas ocorrencias.
+    fun diagText(): String {
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (err: Exception) { "?" }
+        val sb = StringBuilder()
+        sb.append("Afinc Cam ").append(version).append('\n')
+        sb.append("Aparelho: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" (").append(Build.DEVICE).append(")\n")
+        sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+        sb.append("Idioma: ").append(L.code()).append(" | rede: ").append(if (netOn) "ligada" else "desligada").append('\n')
+        sb.append("\nLentes:\n")
+        for (l in engine.lenses) sb.append("  ").append(l.id).append(' ').append(l.kind).append(' ').append(l.label).append(" fov=").append(l.fov).append(" mp=").append(l.megapixels).append('\n')
+        sb.append("\nCamera: ").append(engine.caps().toString()).append('\n')
+        sb.append("\nAjustes: ").append(settings.toJson().toString()).append('\n')
+        sb.append("\nEstado: ").append(live().toString()).append('\n')
+        sb.append("\nOcorrencias:\n").append(Diag.dump().ifEmpty { "(nenhuma)" }).append('\n')
+        return sb.toString()
+    }
+
     // ---- gravacoes e fotos feitas pelo app: listar, baixar e apagar pelo painel
     private fun mediaUri(kind: String) =
         if (kind == "p") android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -197,7 +216,7 @@ class CamService : Service() {
                     while (c.moveToNext() && out.length() < 400)
                         out.put(JSONObject().put("kind", kind).put("id", c.getLong(0)).put("name", c.getString(1) ?: "").put("size", c.getLong(2)).put("date", c.getLong(3)))
                 }
-            } catch (_: Exception) {
+            } catch (err: Exception) { Diag.e(err);
             }
         }
         return JSONObject().put("files", out).put("recording", if (engine.recorder.active) engine.recorder.fileName else "").toString()
@@ -301,7 +320,7 @@ class CamService : Service() {
         put("screenOff", !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
         put("flatByCam", engine.flatByCam); put("tonemap", engine.liveTonemap)
         put("rec", rec())
-        put("stats", try { JSONObject(lastStats) } catch (_: Exception) { JSONObject() })
+        put("stats", try { JSONObject(lastStats) } catch (err: Exception) { Diag.e(err); JSONObject() })
     }
 
     private fun state(): String = JSONObject().apply {
@@ -347,12 +366,12 @@ class CamService : Service() {
     private fun onText(c: WsClient, txt: String) {
         val j = JSONObject(txt)
         when (j.optString("t")) {
-            "ping" -> c.sendText(JSONObject().put("t", "pong").put("c", j.optDouble("c")).put("s", System.currentTimeMillis()).toString())
-            "idr" -> engine.requestKey()
-            "stats" -> lastStats = txt
-            "get" -> c.sendText(state())
+            Proto.Cmd.PING -> c.sendText(JSONObject().put("t", "pong").put("c", j.optDouble("c")).put("s", System.currentTimeMillis()).toString())
+            Proto.Cmd.IDR -> engine.requestKey()
+            Proto.Cmd.STATS -> lastStats = txt
+            Proto.Cmd.GET -> c.sendText(state())
             // a pagina que recebe o video avisa quando deixa de estar a vista (fonte do OBS fora de cena)
-            "vis" -> c.watching = j.optBoolean("on", true)
+            Proto.Cmd.VIS -> c.watching = j.optBoolean("on", true)
             else -> command(c, j)
         }
     }
@@ -363,54 +382,54 @@ class CamService : Service() {
         // mexer nos controles acorda a camera que dormiu sozinha (menos os comandos que tratam disso eles mesmos)
         if (autoSlept && j.optString("t") !in setOf("cam", "cam_toggle", "auto_off")) main.post { wakeIfSlept() }
         when (j.optString("t")) {
-            "auto_off" -> setAutoOff(j.optInt("min", 10))
-            "net" -> setNet(j.optBoolean("on", false))
-            "lang" -> setLang(j.optString("v", "pt"))
-            "test" -> main.post { engine.testPattern = j.optBoolean("on", false); broadcastState() }
-            "rec_toggle" -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
-            "cam_toggle" -> main.post { setCam(!engine.enabled) }
+            Proto.Cmd.AUTO_OFF -> setAutoOff(j.optInt("min", 10))
+            Proto.Cmd.NET -> setNet(j.optBoolean("on", false))
+            Proto.Cmd.LANG -> setLang(j.optString("v", "pt"))
+            Proto.Cmd.TEST -> main.post { engine.testPattern = j.optBoolean("on", false); broadcastState() }
+            Proto.Cmd.REC_TOGGLE -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
+            Proto.Cmd.CAM_TOGGLE -> main.post { setCam(!engine.enabled) }
             // preset pela posicao na lista (1 = primeiro, em ordem alfabetica)
-            "preset_index" -> presetNames().getOrNull(j.optInt("n", 1) - 1)?.let { loadPreset(it) }
-            "lens_next" -> main.post {
+            Proto.Cmd.PRESET_INDEX -> presetNames().getOrNull(j.optInt("n", 1) - 1)?.let { loadPreset(it) }
+            Proto.Cmd.LENS_NEXT -> main.post {
                 val ids = engine.lenses.map { it.id }
                 if (ids.size > 1) {
                     val cur = ids.indexOf(currentLensId())
                     applyImpact(settings.set("lens", ids[(cur + 1) % ids.size])); save(); broadcastState()
                 }
             }
-            "set" -> main.post {
+            Proto.Cmd.SET -> main.post {
                 applyImpact(settings.set(j.optString("k"), j.opt("v")))
                 save(); broadcastState()
             }
-            "rec_start" -> main.post { startRec(j.optBoolean("audio", settings.recAudio)); main.postDelayed({ broadcastState() }, 400) }
+            Proto.Cmd.REC_START -> main.post { startRec(j.optBoolean("audio", settings.recAudio)); main.postDelayed({ broadcastState() }, 400) }
             // toque vindo do espelho no dock: a = down | move | up | cancel; x, y de 0 a 1 na tela do telefone
-            "touch" -> main.post { onTouch?.invoke(j.optString("a"), j.optDouble("x", 0.0).toFloat(), j.optDouble("y", 0.0).toFloat()) }
+            Proto.Cmd.TOUCH -> main.post { onTouch?.invoke(j.optString("a"), j.optDouble("x", 0.0).toFloat(), j.optDouble("y", 0.0).toFloat()) }
             // ligar/desligar a camera e a tela a distancia
-            "cam" -> main.post { setCam(j.optBoolean("on", true)) }
-            "screen" -> main.post {
+            Proto.Cmd.CAM -> main.post { setCam(j.optBoolean("on", true)) }
+            Proto.Cmd.SCREEN -> main.post {
                 val on = j.optBoolean("on", true)
                 val h = onScreen
                 if (h != null) h(on) else wantStandby = !on        // tela apagada: vale quando a tela voltar
                 broadcastState()
             }
-            "rec_stop" -> main.post { engine.stopRecording(); broadcastState() }
-            "preset_save" -> savePreset(j.optString("name"))
-            "preset_load" -> loadPreset(j.optString("name"))
-            "preset_del" -> deletePreset(j.optString("name"))
-            "reset" -> resetCamera()
-            "photo" -> engine.takePhoto()
-            "wb_card" -> wbFromCard()
+            Proto.Cmd.REC_STOP -> main.post { engine.stopRecording(); broadcastState() }
+            Proto.Cmd.PRESET_SAVE -> savePreset(j.optString("name"))
+            Proto.Cmd.PRESET_LOAD -> loadPreset(j.optString("name"))
+            Proto.Cmd.PRESET_DEL -> deletePreset(j.optString("name"))
+            Proto.Cmd.RESET -> resetCamera()
+            Proto.Cmd.PHOTO -> engine.takePhoto()
+            Proto.Cmd.WB_CARD -> wbFromCard()
             // LUT enviada pelo dock, ja convertida, em pedacos de texto base64
-            "lut_chunk" -> main.post {
+            Proto.Cmd.LUT_CHUNK -> main.post {
                 if (j.optInt("i") == 0) lutUpload.setLength(0)
                 lutUpload.append(j.optString("data"))
                 if (j.optInt("i") == j.optInt("n") - 1) {
-                    val ok = try { importLut(j.optString("name"), android.util.Base64.decode(lutUpload.toString(), android.util.Base64.DEFAULT)) } catch (_: Exception) { null }
+                    val ok = try { importLut(j.optString("name"), android.util.Base64.decode(lutUpload.toString(), android.util.Base64.DEFAULT)) } catch (err: Exception) { Diag.e(err); null }
                     lutUpload.setLength(0)
                     c?.sendText(JSONObject().put("t", "lut_result").put("ok", ok != null).put("name", ok ?: "").toString())
                 }
             }
-            "lut_del" -> deleteLut(j.optString("name"))
+            Proto.Cmd.LUT_DEL -> deleteLut(j.optString("name"))
         }
     }
 

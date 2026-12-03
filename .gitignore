@@ -19,3 +19,4 @@ tools/wincam/obj/
 windows/**/bin/
 windows/**/obj/
 windows/dist/
+test.log

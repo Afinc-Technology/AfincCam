@@ -21,7 +21,7 @@ object L {
     private val exact = hashMapOf(
         // leituras do topo
         "LENTE" to "LENS", "OBTURADOR" to "SHUTTER", "MATIZ" to "TINT", "FOCO" to "FOCUS", "COR" to "COLOR",
-        "GRAVAÇÃO" to "REC", "ROSTO" to "FACE", "FIXO" to "FIXED",
+        "GRAV." to "REC", "ROSTO" to "FACE", "FIXO" to "FIXED",
         // lentes
         "PRINCIPAL" to "MAIN", "FRONTAL" to "FRONT", "EXTERNA" to "EXTERNAL", "Principal" to "Main", "Frontal" to "Front",
         "Externa" to "External",
@@ -47,6 +47,7 @@ object L {
         "Voltar todos os controles de imagem ao automático?" to "Return all image controls to automatic?",
         // menu de segurar e telas de espera
         "DESLIGAR CÂMERA" to "TURN CAMERA OFF", "LIGAR CÂMERA" to "TURN CAMERA ON", "TRAVAR FOCO AQUI" to "LOCK FOCUS HERE",
+        "COPIAR DIAGNÓSTICO" to "COPY DIAGNOSTICS", "Diagnóstico copiado" to "Diagnostics copied",
         "LIGAR TELA" to "TURN SCREEN ON", "DESLIGAR TELA" to "TURN SCREEN OFF", "FECHAR" to "CLOSE",
         "TRAVADO  ·  segure para destravar" to "LOCKED  ·  hold to unlock",
         "câmera desligada\n\nsegure na tela para ligar" to "camera off\n\nhold the screen to turn it on",

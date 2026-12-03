@@ -33,7 +33,15 @@ public static class Tools
             _lastLog = line;
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam");
             Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "afinccam.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + message.Trim() + Environment.NewLine);
+            var file = Path.Combine(dir, "afinccam.log");
+            // o registro nao cresce sem fim: passando de 512 KB, fica so a metade mais recente
+            var info = new FileInfo(file);
+            if (info.Exists && info.Length > 512 * 1024)
+            {
+                var all = File.ReadAllLines(file);
+                File.WriteAllLines(file, all.Skip(all.Length / 2));
+            }
+            File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + message.Trim() + Environment.NewLine);
         }
         catch { }
     }
@@ -90,7 +98,7 @@ public static class Tokens
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(all));
         }
-        catch { }
+        catch (Exception err) { Tools.Log("PhoneLink: " + err.GetType().Name + ": " + err.Message); }
     }
 }
 
@@ -103,8 +111,8 @@ public static class Tokens
 /// </summary>
 public sealed class PhoneLink : IDisposable
 {
-    public const int Port = 8080;
-    private const int DiscoveryPort = 8095;
+    public const int Port = Proto.HttpPort;
+    private const int DiscoveryPort = Proto.DiscoveryPort;
     private const string Package = "br.com.afinc.cam";
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMilliseconds(1300) };
     private readonly CancellationTokenSource _stop = new();
@@ -240,7 +248,15 @@ public sealed class PhoneLink : IDisposable
     {
         var host = _host;
         if (host == null) return;
-        try { using var r = await _http.GetAsync($"http://{host}/do?t={command}", _stop.Token); } catch { }
+        try { using var r = await _http.GetAsync($"http://{host}/do?t={command}", _stop.Token); } catch (Exception err) { Tools.Log("PhoneLink: " + err.GetType().Name + ": " + err.Message); }
+    }
+
+    /// <summary>O texto de diagnostico do telefone, ou null se ele nao respondeu.</summary>
+    public async Task<string?> Diag()
+    {
+        var host = _host;
+        if (host == null) return null;
+        try { return await _http.GetStringAsync($"http://{host}/diag", _stop.Token); } catch { return null; }
     }
 
     /// <summary>Pergunta ao telefone quem ele e. Devolve o identificador, ou "" numa versao antiga do app.</summary>

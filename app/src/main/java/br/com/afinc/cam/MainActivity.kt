@@ -70,108 +70,108 @@ import kotlin.math.tan
  *  - barra de ferramentas embaixo (zebra, foco, false color, grade, guias...), com timecode.
  */
 class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
-    private val ink = Color.rgb(11, 11, 12)
+    internal val ink = Color.rgb(11, 11, 12)
     private val ink2 = Color.rgb(26, 26, 29)
-    private val ink3 = Color.rgb(44, 44, 48)
+    internal val ink3 = Color.rgb(44, 44, 48)
     private val blue = Color.rgb(45, 107, 235)
-    private val blueL = Color.rgb(91, 141, 240)
-    private val gray = Color.rgb(154, 154, 161)
-    private val red = Color.rgb(215, 50, 40)
-    private val green = Color.rgb(60, 220, 120)
-    private val amber = Color.rgb(240, 190, 60)
+    internal val blueL = Color.rgb(91, 141, 240)
+    internal val gray = Color.rgb(154, 154, 161)
+    internal val red = Color.rgb(215, 50, 40)
+    internal val green = Color.rgb(60, 220, 120)
+    internal val amber = Color.rgb(240, 190, 60)
     private val bar = Color.argb(150, 11, 11, 12)
 
     private lateinit var surface: SurfaceView
-    private lateinit var overlay: Overlay
+    internal lateinit var overlay: Overlay
     private lateinit var hudRow: LinearLayout
     private lateinit var storage: TextView
     private lateinit var battery: TextView
-    private lateinit var strip: LinearLayout
-    private lateinit var presetRow: LinearLayout
+    internal lateinit var strip: LinearLayout
+    internal lateinit var presetRow: LinearLayout
     private lateinit var presetScroll: HorizontalScrollView
-    private lateinit var wheel: Wheel
+    internal lateinit var wheel: Wheel
     private lateinit var rightCol: LinearLayout
     private lateinit var lensCol: LinearLayout
     private lateinit var recView: RecButton
     private lateinit var recTime: TextView
-    private lateinit var bottomBar: LinearLayout
-    private lateinit var toolRow: LinearLayout
+    internal lateinit var bottomBar: LinearLayout
+    internal lateinit var toolRow: LinearLayout
     private lateinit var tc: TextView
-    private lateinit var lockView: TextView
+    internal lateinit var lockView: TextView
     private lateinit var standbyView: TextView
     private lateinit var pairView: TextView
-    private lateinit var camOffView: TextView
-    private var menuView: View? = null
-    private val h = Handler(Looper.getMainLooper())
-    private val ui by lazy { getSharedPreferences("afinccam_ui", Context.MODE_PRIVATE) }
+    internal lateinit var camOffView: TextView
+    internal var menuView: View? = null
+    internal val h = Handler(Looper.getMainLooper())
+    internal val ui by lazy { getSharedPreferences("afinccam_ui", Context.MODE_PRIVATE) }
 
     private val hudKeys = listOf("lens", "fps", "shutter", "iso", "ev", "wb", "tint", "focus", "zoom", "look", "rec")
     private val hudLabels = mapOf("lens" to "LENTE", "fps" to "FPS", "shutter" to "OBTURADOR", "iso" to "ISO", "ev" to "EV",
-        "wb" to "WB", "tint" to "MATIZ", "focus" to "FOCO", "zoom" to "ZOOM", "look" to "COR", "rec" to "GRAVAÇÃO")
+        "wb" to "WB", "tint" to "MATIZ", "focus" to "FOCO", "zoom" to "ZOOM", "look" to "COR", "rec" to "GRAV.")
     private val hudValues = HashMap<String, TextView>()
     private val hudCells = HashMap<String, LinearLayout>()
-    private var param: String? = null
-    private var wheelActs: List<() -> Unit> = emptyList()
-    private var wheelLive = true
-    private var wheelApplied = -1
+    internal var param: String? = null
+    internal var wheelActs: List<() -> Unit> = emptyList()
+    internal var wheelLive = true
+    internal var wheelApplied = -1
     private var lastSent = 0L
-    private var stripSig = ""
+    internal var stripSig = ""
 
-    private var grid = true
-    private var level = true
-    private var safe = false
-    private var peaking = false
-    private var zebra = false
-    private var falseColor = false
-    private var histo = false
-    private var audioMeter = true
-    private var guide = 0
-    private val guideNames = arrayOf("GUIA", "16:9", "9:16", "1:1", "4:5", "2.39")
-    private val guideRatios = floatArrayOf(0f, 16f / 9f, 9f / 16f, 1f, 4f / 5f, 2.39f)
-    private var standby = false
+    internal var grid = true
+    internal var level = true
+    internal var safe = false
+    internal var peaking = false
+    internal var zebra = false
+    internal var falseColor = false
+    internal var histo = false
+    internal var audioMeter = true
+    internal var guide = 0
+    internal val guideNames = arrayOf("GUIA", "16:9", "9:16", "1:1", "4:5", "2.39")
+    internal val guideRatios = floatArrayOf(0f, 16f / 9f, 9f / 16f, 1f, 4f / 5f, 2.39f)
+    internal var standby = false
 
     private var attached = false
     private var surfW = 0
     private var surfH = 0
     private var lensSig = ""
-    private var roll = 0f
-    private var focusAtMs = 0L
-    private var lastZoomSent = 0L
-    private var meterDb = -90f
-    private var meterPeak = -90f
+    internal var roll = 0f
+    internal var focusAtMs = 0L
+    internal var lastZoomSent = 0L
+    internal var meterDb = -90f
+    internal var meterPeak = -90f
     private var meterPeakAt = 0L
-    private var recording = false
-    private var afLocked = false
-    private var toolSig = ""
-    private var magnify = false
-    private var waveOn = false
-    private var vecOn = false
-    private var tallyShow = true
-    private var volMode = 0                              // o que as teclas de volume fazem
-    private val volNames = arrayOf("VOLUME", "GRAVAR", "ZOOM", "FOCO")
-    private var rackA = -1.0                             // marcas da transicao de foco (0..1), -1 = nao marcada
-    private var rackB = -1.0
-    private var rackMs = 2000L
-    private var zebraLevel = 95
-    private val zebraLevels = intArrayOf(100, 95, 90, 80, 70)
+    internal var recording = false
+    internal var afLocked = false
+    internal var toolSig = ""
+    internal var magnify = false
+    internal var waveOn = false
+    internal var vecOn = false
+    internal var tallyShow = true
+    internal var volMode = 0                              // o que as teclas de volume fazem
+    internal val volNames = arrayOf("VOLUME", "GRAVAR", "ZOOM", "FOCO")
+    internal var rackA = -1.0                             // marcas da transicao de foco (0..1), -1 = nao marcada
+    internal var rackB = -1.0
+    internal var rackMs = 2000L
+    internal var zebraLevel = 95
+    internal val zebraLevels = intArrayOf(100, 95, 90, 80, 70)
 
-    private var shMode = 0                       // 0 velocidade, 1 angulo, 2 anti-flicker 60 Hz, 3 anti-flicker 50 Hz
-    private val shModeNames = arrayOf("1/x", "ÂNGULO", "60 Hz", "50 Hz")
+    internal var shMode = 0                       // 0 velocidade, 1 angulo, 2 anti-flicker 60 Hz, 3 anti-flicker 50 Hz
+    internal val shModeNames = arrayOf("1/x", "ÂNGULO", "60 Hz", "50 Hz")
     private val shutterDens = intArrayOf(30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1600, 2000, 4000, 8000)
     private val shutterAngles = doubleArrayOf(360.0, 270.0, 216.0, 180.0, 172.8, 144.0, 108.0, 90.0, 72.0, 45.0, 22.5, 11.25)
-    private val isoStops = intArrayOf(50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 6400)
-    private val wbPresets = listOf("Tungstênio" to 3200, "Fluoresc." to 4000, "Sol" to 5600, "Nublado" to 6500, "Sombra" to 7500)
+    internal val isoStops = intArrayOf(50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 6400)
+    internal val wbPresets = listOf("Tungstênio" to 3200, "Fluoresc." to 4000, "Sol" to 5600, "Nublado" to 6500, "Sombra" to 7500)
 
-    private fun dp(v: Float) = v * resources.displayMetrics.density
-    private fun dpi(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun round(color: Int, r: Float = 999f, stroke: Int = 0) = GradientDrawable().apply {
+    internal fun dp(v: Float) = v * resources.displayMetrics.density
+    internal fun dpi(v: Int) = (v * resources.displayMetrics.density).toInt()
+    internal fun round(color: Int, r: Float = 999f, stroke: Int = 0) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(r); if (stroke != 0) setStroke(dpi(1), stroke)
     }
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-    private fun svc(): CamService? = CamService.instance
-    private fun engine(): CamEngine? = svc()?.engineOrNull()
-    private var langShown = L.en
-    private fun label(t: String, size: Float, color: Int, bold: Boolean = false, mono: Boolean = false, raw: Boolean = false) = TextView(this).apply {
+    internal fun svc(): CamService? = CamService.instance
+    internal fun engine(): CamEngine? = svc()?.engineOrNull()
+    internal var langShown = L.en
+    internal fun label(t: String, size: Float, color: Int, bold: Boolean = false, mono: Boolean = false, raw: Boolean = false) = TextView(this).apply {
         text = if (raw) t else L.t(t); textSize = size; setTextColor(color); maxLines = 1; includeFontPadding = false
         typeface = if (mono) Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
         else Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
@@ -215,7 +215,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         for (k in hudKeys) {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dpi(11), dpi(4), dpi(11), dpi(5)); minimumWidth = dpi(58)
+                setPadding(dpi(6), dpi(4), dpi(6), dpi(5)); minimumWidth = dpi(42)
                 setOnClickListener { selectParam(if (param == k) null else k) }
             }
             cell.addView(label(hudLabels[k] ?: k, 9f, gray).apply { letterSpacing = 0.12f; gravity = Gravity.CENTER })
@@ -284,7 +284,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         standbyView = label("monitor desligado\n\ntoque para ligar  ·  segure para o menu", 14f, gray).apply {
             maxLines = 4; gravity = Gravity.CENTER
             setBackgroundColor(ink); visibility = View.GONE; isClickable = true
-            setOnClickListener { setStandby(false) }
+            setOnClickListener { applyStandby(false) }
             setOnLongClickListener { holdMenu(null); true }
         }
         root.addView(standbyView, FrameLayout.LayoutParams(-1, -1))
@@ -315,7 +315,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     // ------------------------------------------------------------------ pecas de interface
 
     /** Valor pronto (ISO 400, 1/60, Sol 5600 K...). Selecionado fica azul; "trava" ligada fica ambar. */
-    private fun preset(text: String, on: Boolean, color: Int = blue, raw: Boolean = false, click: () -> Unit) = label(text, 14f, Color.WHITE, bold = on, raw = raw).apply {
+    internal fun preset(text: String, on: Boolean, color: Int = blue, raw: Boolean = false, click: () -> Unit) = label(text, 14f, Color.WHITE, bold = on, raw = raw).apply {
         gravity = Gravity.CENTER
         setPadding(dpi(14), dpi(9), dpi(14), dpi(9)); background = round(if (on) color else Color.argb(150, 44, 44, 48), 6f)
         setOnClickListener { click() }
@@ -323,7 +323,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     }
 
     /** Botao liga/desliga da barra de ferramentas. */
-    private fun tool(text: String, on: Boolean, click: () -> Unit) = label(text, 11f, if (on) Color.WHITE else gray, bold = on).apply {
+    internal fun tool(text: String, on: Boolean, click: () -> Unit) = label(text, 11f, if (on) Color.WHITE else gray, bold = on).apply {
         gravity = Gravity.CENTER; letterSpacing = 0.08f
         // ligada = texto branco sobre um fundo discreto; desligada = so o texto cinza. O azul fica para o valor escolhido.
         setPadding(dpi(11), dpi(9), dpi(11), dpi(9)); background = if (on) round(Color.argb(52, 255, 255, 255), 5f) else null
@@ -331,54 +331,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dpi(2) }
     }
 
-    private fun buildTools() {
-        toolRow.removeAllViews()
-        fun toggle(name: String, key: String, get: () -> Boolean, set: (Boolean) -> Unit) =
-            toolRow.addView(tool(name, get()) { set(!get()); ui.edit().putBoolean(key, get()).apply(); applyAssists(); buildTools() })
-        toolRow.addView(tool("CONEXÃO", false) { selectParam(if (param == "conn") null else "conn") })
-        toolRow.addView(tool("PRESETS", false) { selectParam(if (param == "presets") null else "presets") })
-        // toque liga/desliga; segurar troca o nivel a partir do qual a zebra aparece
-        toolRow.addView(tool("ZEBRA " + zebraLevel, zebra) { zebra = !zebra; ui.edit().putBoolean("zebra", zebra).apply(); applyAssists(); buildTools() }.apply {
-            setOnLongClickListener {
-                zebraLevel = zebraLevels[(zebraLevels.indexOf(zebraLevel) + 1) % zebraLevels.size]; zebra = true
-                ui.edit().putInt("zebraLevel", zebraLevel).putBoolean("zebra", true).apply(); applyAssists(); buildTools(); true
-            }
-        })
-        toggle("FOCO", "peaking", { peaking }, { peaking = it })
-        // lupa: amplia o monitor em volta do ponto de foco, para conferir a nitidez
-        toolRow.addView(tool("LUPA", magnify) { magnify = !magnify; applyAssists(); buildTools() })
-        toggle("FALSE COLOR", "falseColor", { falseColor }, { falseColor = it })
-        toggle("GRADE", "grid", { grid }, { grid = it })
-        toolRow.addView(tool(guideNames[guide], guide != 0) { guide = (guide + 1) % guideNames.size; ui.edit().putInt("guide", guide).apply(); buildTools() })
-        toggle("SEGURA", "safe", { safe }, { safe = it })
-        toggle("NÍVEL", "level", { level }, { level = it })
-        toggle("HISTOGRAMA", "histo", { histo }, { histo = it })
-        toggle("WAVEFORM", "waveOn", { waveOn }, { waveOn = it })
-        toggle("VECTOR", "vecOn", { vecOn }, { vecOn = it })
-        // toque liga/desliga o medidor; segurar abre o ganho e a escolha do microfone
-        toolRow.addView(tool("ÁUDIO", audioMeter) { audioMeter = !audioMeter; ui.edit().putBoolean("audioMeter", audioMeter).apply(); applyAssists(); buildTools() }.apply {
-            setOnLongClickListener { selectParam(if (param == "audio") null else "audio"); true }
-        })
-        // estes dois sao ajustes da camera (valem para o OBS e a gravacao), nao so do monitor
-        fun camToggle(name: String, key: String) {
-            val on = svc()?.snapshot()?.optBoolean(key) == true
-            toolRow.addView(tool(name, on) { svc()?.uiSet(key, !on); h.postDelayed({ buildTools() }, 300) })
-        }
-        camToggle("ESTAB.", "stab")
-        camToggle("MIC → OBS", "micLive")
-        toolSig = svc()?.snapshot()?.let { "${it.optBoolean("stab")}${it.optBoolean("micLive")}" } ?: ""
-        toolRow.addView(tool("FOTO", false) { svc()?.takePhoto() })
-        toggle("TALLY", "tallyShow", { tallyShow }, { tallyShow = it })
-        // teclas de volume do aparelho: volume normal, gravar, zoom continuo ou foco continuo
-        toolRow.addView(tool("TECLAS: " + volNames[volMode], volMode != 0) { volMode = (volMode + 1) % volNames.size; ui.edit().putInt("volMode", volMode).apply(); buildTools() })
-        toolRow.addView(tool("TRAVAR", false) { lockView.visibility = View.VISIBLE })
-        toolRow.addView(tool("TELA", false) { setStandby(true) })
-        overlay.invalidate()
-    }
-
     // ------------------------------------------------------------------ ajuste do item aberto
 
-    private fun selectParam(k: String?) {
+    internal fun selectParam(k: String?) {
         param = k
         wheel.stop()
         strip.visibility = View.GONE
@@ -388,11 +343,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         updateHud()
     }
 
-    private fun zoomMax(caps: JSONObject) = caps.optDouble("zoomMax", 10.0).coerceAtLeast(1.01)
+    internal fun zoomMax(caps: JSONObject) = caps.optDouble("zoomMax", 10.0).coerceAtLeast(1.01)
     private fun angleOf(us: Long, fps: Int) = us * fps * 360.0 / 1_000_000.0
-    private fun shutterLabel(us: Long, fps: Int) = if (shMode == 1) "%.0f°".format(angleOf(us, fps)) else "1/${(1_000_000.0 / us).roundToInt()}"
+    internal fun shutterLabel(us: Long, fps: Int) = if (shMode == 1) "%.0f°".format(angleOf(us, fps)) else "1/${(1_000_000.0 / us).roundToInt()}"
 
-    private fun shutterList(caps: JSONObject, fps: Int): List<Int> {
+    internal fun shutterList(caps: JSONObject, fps: Int): List<Int> {
         val maxUs = caps.optLong("shutterMaxUs", 33333); val minUs = caps.optLong("shutterMinUs", 100).coerceAtLeast(60)
         val raw: List<Long> = when (shMode) {
             1 -> shutterAngles.map { (it / 360.0 * 1_000_000.0 / fps).toLong() }
@@ -403,19 +358,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         return raw.filter { it in minUs..maxUs + 50 }.map { it.coerceAtMost(maxUs).toInt() }.distinct().sortedDescending()
     }
 
-    private fun later(ms: Long = 250) { h.postDelayed({ if (!wheel.busy()) { stripSig = ""; buildStrip(); updateHud() } }, ms) }
+    internal fun later(ms: Long = 250) { h.postDelayed({ if (!wheel.busy()) { stripSig = ""; buildStrip(); updateHud() } }, ms) }
 
     private val vib by lazy { getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
     /** Um "clique" curto a cada valor que passa pela roleta. */
-    private fun tick() {
+    internal fun tick() {
         try {
             if (Build.VERSION.SDK_INT >= 29) vib?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
             else wheel.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        } catch (_: Exception) {}
+        } catch (err: Exception) { Diag.e(err) }
     }
 
     /** A roleta parou num valor (final) ou passou por ele (ao vivo). Lente e fps so valem ao soltar: reabrem a camera. */
-    private fun onWheel(i: Int, final: Boolean) {
+    internal fun onWheel(i: Int, final: Boolean) {
         val now = System.currentTimeMillis()
         if (!final && (!wheelLive || now - lastSent < 50)) return
         if (i != wheelApplied) {
@@ -426,261 +381,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         if (final) later(if (wheelLive) 300 else 800)
     }
 
-    /** Monta a roleta do item aberto e, abaixo dela, os atalhos (travas, presets com nome). */
-    private fun buildStrip() {
-        val sv = svc() ?: return
-        val k = param ?: return
-        if (wheel.busy()) return
-        val s = sv.snapshot(); val caps = sv.capsJson()
-        val man = s.optBoolean("aeManual"); val fps = s.optInt("fps", 30)
-        val sig = "$k|$s|$shMode|${sv.currentLensId()}|${sv.presetNames()}|${sv.lutNames()}|${sv.pairPin()}${sv.pairedCount()}"
-        if (sig == stripSig) return
-        stripSig = sig
-        presetRow.removeAllViews()
-        val labels = ArrayList<String>(); val acts = ArrayList<() -> Unit>()
-        var cur = 0; var live = true
-        fun item(t: String, a: () -> Unit) { labels.add(t); acts.add(a) }
-        fun chip(v: View) = presetRow.addView(v)
-        when (k) {
-            "lens" -> {
-                live = false
-                val id = sv.currentLensId()
-                for (l in sv.engineOrNull()?.lenses ?: emptyList()) { if (l.id == id) cur = labels.size; item(l.label) { sv.uiSet("lens", l.id) } }
-            }
-            "fps" -> {
-                live = false
-                val opts = caps.optJSONArray("fpsOptions")
-                val list = if (opts != null && opts.length() > 0) (0 until opts.length()).map { opts.getInt(it) } else listOf(fps)
-                for (f in list) { if (f == fps) cur = labels.size; item("$f") { sv.uiSet("fps", f) } }
-            }
-            "shutter" -> {
-                item("AUTO") { sv.uiSet("aeManual", false) }
-                val list = shutterList(caps, fps); val us = s.optLong("shutterUs")
-                val near = list.minByOrNull { abs(it - us) }
-                for (v in list) { if (man && v == near) cur = labels.size; item(shutterLabel(v.toLong(), fps)) { sv.enterManualExposure(); sv.uiSet("shutterUs", v) } }
-                chip(preset(shModeNames[shMode], false, color = ink3) { shMode = (shMode + 1) % shModeNames.size; ui.edit().putInt("shMode", shMode).apply(); later(0) }
-                    .apply { background = round(Color.TRANSPARENT, 6f, gray) })
-                chip(lockChip(s, "aeLock", "TRAVA AE"))
-            }
-            "iso" -> {
-                item("AUTO") { sv.uiSet("aeManual", false) }
-                val lo = caps.optInt("isoMin", 50); val hi = caps.optInt("isoMax", 800)
-                val list = (isoStops.filter { it in lo..hi } + hi).distinct()
-                val near = list.minByOrNull { abs(it - s.optInt("iso")) }
-                for (v in list) { if (man && v == near) cur = labels.size; item("$v") { sv.enterManualExposure(); sv.uiSet("iso", v) } }
-                chip(lockChip(s, "aeLock", "TRAVA AE"))
-                val analog = caps.optInt("isoAnalogMax", 0)
-                if (analog > 0) chip(label("  acima de ISO $analog o ganho é digital: mais ruído", 11f, gray))
-            }
-            "ev" -> {
-                val step = caps.optDouble("evStep", 1.0 / 6.0); val lo = caps.optInt("evMin", -12); val hi = caps.optInt("evMax", 12)
-                for (n in lo..hi) item(if (n == 0) "0" else "%+.1f".format(n * step)) { sv.uiSet("ev", n) }
-                cur = (s.optInt("ev") - lo).coerceIn(0, hi - lo)
-                chip(lockChip(s, "aeLock", "TRAVA AE"))
-                if (man) chip(label("  exposição em manual: o EV só vale no automático", 11f, gray))
-            }
-            "wb" -> {
-                val manual = s.optString("awb", "auto") == "manual"; val kel = s.optInt("wbKelvin", 5600)
-                item("AUTO") { sv.uiSet("awb", "auto") }
-                for (kv in 2500..9000 step 100) item("${kv}K") { if (sv.snapshot().optString("awb") != "manual") sv.uiSet("awb", "manual"); sv.uiSet("wbKelvin", kv) }
-                if (manual) cur = (((kel - 2500) / 100.0).roundToInt() + 1).coerceIn(1, labels.size - 1)
-                for ((name, kv) in wbPresets) chip(preset(name, manual && kv == kel) { sv.uiSet("awb", "manual"); sv.uiSet("wbKelvin", kv); later(0) })
-                chip(preset("CARTÃO", sv.wbCardActive()) { sv.wbFromCard(); later(400) })
-                chip(lockChip(s, "awbLock", "TRAVA WB"))
-            }
-            "tint" -> {
-                for (t in -50..50 step 2) item(if (t == 0) "0" else "%+d".format(t)) { sv.uiSet("wbTint", t / 50.0) }
-                cur = ((s.optDouble("wbTint", 0.0) * 50 + 50) / 2).roundToInt().coerceIn(0, labels.size - 1)
-                chip(preset("ZERAR", false) { sv.uiSet("wbTint", 0.0); later(0) })
-                if (s.optString("awb", "auto") != "manual") chip(label("  o matiz só vale com o WB em Kelvin", 11f, gray))
-            }
-            "focus" -> {
-                val can = caps.optDouble("minFocus", 0.0) > 0.0
-                val afm = s.optBoolean("afManual")
-                item(if (can) "AF" else "FIXO") { sv.uiSet("afManual", false) }
-                if (can) {
-                    for (i in 0..50) item(focusLabel(i / 50.0, caps)) { if (!sv.snapshot().optBoolean("afManual")) sv.uiSet("afManual", true); sv.uiSet("focus", i / 50.0) }
-                    if (afm) cur = (s.optDouble("focus", 0.0) * 50).roundToInt().coerceIn(0, 50) + 1
-                    if (!afm) chip(lockChip(s, "afLock", "TRAVA AF"))
-                    if (!afm && caps.optBoolean("faceAf")) chip(preset("ROSTO", s.optBoolean("faceAf")) { sv.uiSet("faceAf", !s.optBoolean("faceAf")); later(300) })
-                    if (afm) {
-                        // transicao de foco: marque dois pontos e va de um ao outro no tempo escolhido
-                        val now = s.optDouble("focus", 0.0)
-                        chip(preset("A " + (if (rackA >= 0) focusLabel(rackA, caps) else "marcar"), false) { rackA = now; ui.edit().putFloat("rackA", now.toFloat()).apply(); later(0) })
-                        chip(preset("B " + (if (rackB >= 0) focusLabel(rackB, caps) else "marcar"), false) { rackB = now; ui.edit().putFloat("rackB", now.toFloat()).apply(); later(0) })
-                        if (rackA >= 0 && rackB >= 0) {
-                            chip(preset("A → B", false) { sv.rackFocus(rackA, rackB, rackMs); later(rackMs + 300) })
-                            chip(preset("B → A", false) { sv.rackFocus(rackB, rackA, rackMs); later(rackMs + 300) })
-                            chip(preset((rackMs / 1000).toString() + " s", false, color = ink3) { rackMs = when (rackMs) { 1000L -> 2000L; 2000L -> 4000L; else -> 1000L }; ui.edit().putLong("rackMs", rackMs).apply(); later(0) }
-                                .apply { background = round(Color.TRANSPARENT, 6f, gray) })
-                        }
-                    }
-                }
-                chip(label("  toque: foca o ponto · toque longo: menu · dois toques: automático", 11f, gray))
-            }
-            "look" -> {
-                // perfil de imagem (vale para OBS e gravacao) e LUT (no monitor; na saida so se pedirem)
-                live = false
-                val flat = s.optString("profile") == "flat"
-                val curLut = s.optString("lut", "none")
-                val luts = listOf("none", Luts.REC709) + sv.lutNames()
-                for (n in luts) { if (n == curLut) cur = labels.size; item(lutName(n)) { sv.uiSet("lut", n) } }
-                chip(preset("NORMAL", !flat) { sv.uiSet("profile", "normal"); later(400) })
-                chip(preset("FLAT", flat) { sv.uiSet("profile", "flat"); later(400) })
-                chip(preset("LUT NA SAÍDA", s.optBoolean("lutOut"), color = amber) { sv.uiSet("lutOut", !s.optBoolean("lutOut")); later(300) }
-                    .apply { if (s.optBoolean("lutOut")) setTextColor(ink) })
-                for ((key, name) in listOf("nr" to "RUÍDO", "edge" to "NITIDEZ")) {
-                    val lv = s.optString(key, "off")
-                    chip(preset(name + " " + when (lv) { "fast" -> "RÁPIDA"; "hq" -> "ALTA"; else -> "OFF" }, lv != "off") {
-                        sv.uiSet(key, when (lv) { "off" -> "fast"; "fast" -> "hq"; else -> "off" }); later(400) })
-                }
-                chip(preset("+ .cube", false, color = ink3) { pickLut() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })
-                if (curLut != "none" && curLut != Luts.REC709)
-                    chip(preset("✕ LUT", false) { confirm("Excluir a LUT \"$curLut\"?") { sv.deleteLut(curLut); later(400) } }.apply { setTextColor(Color.rgb(255, 120, 105)) })
-            }
-            "rec" -> {
-                // qualidade do arquivo gravado, independente do que vai para o OBS
-                live = false
-                val curSize = s.optString("recSize", "same")
-                val opts = ArrayList<String>().apply { add("same"); caps.optJSONArray("recSizes")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) } }
-                for (o in opts) { if (o == curSize) cur = labels.size; item(sizeName(o)) { sv.uiSet("recSize", o) } }
-                val br = s.optInt("recBitrate", 0)
-                chip(preset("AUTO", br == 0) { sv.uiSet("recBitrate", 0); later(900) })
-                for (mb in listOf(10, 20, 35, 50, 80, 100)) chip(preset("$mb Mb", br == mb * 1000) { sv.uiSet("recBitrate", mb * 1000); later(900) })
-                if (caps.optBoolean("hevc")) {
-                    val h265 = s.optString("recCodec") == "h265"
-                    chip(preset("H.264", !h265) { sv.uiSet("recCodec", "h264"); later(900) })
-                    chip(preset("H.265", h265) { sv.uiSet("recCodec", "h265"); later(900) })
-                }
-                val pr = s.optInt("preRoll", 0)
-                chip(preset(if (pr == 0) "PRÉ-GRAV." else "PRÉ $pr s", pr > 0) { sv.uiSet("preRoll", when (pr) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }); later(300) })
-                val lp = s.optDouble("lapse", 0.0)
-                chip(preset(if (lp <= 0) "TIMELAPSE" else "LAPSO " + (if (lp < 1) "0,5" else lp.toInt().toString()) + " s", lp > 0) {
-                    sv.uiSet("lapse", when { lp <= 0 -> 0.5; lp < 1 -> 1.0; lp < 2 -> 2.0; lp < 5 -> 5.0; lp < 10 -> 10.0; else -> 0.0 }); later(900) })
-                // claquete: cena e tomada no nome do arquivo; a tomada avanca sozinha a cada gravacao
-                val sc = s.optInt("scene", 0)
-                chip(preset(if (sc == 0) "CLAQUETE" else "CENA $sc", sc > 0) { sv.uiSet("scene", sc + 1); later(300) }.apply {
-                    setOnLongClickListener { sv.uiSet("scene", 0); later(300); true }
-                })
-                if (sc > 0) chip(preset("TOMADA " + s.optInt("take", 1), false) { sv.uiSet("take", s.optInt("take", 1) + 1); later(300) }.apply {
-                    setOnLongClickListener { sv.uiSet("take", 1); later(300); true }
-                })
-                chip(label("  grava a ${sv.bitrateKbps() / 1000} Mb/s", 11f, gray))
-            }
-            "audio" -> {
-                val g = s.optInt("micGain", 0)
-                for (db in -12..24 step 3) { if (db == g) cur = labels.size; item(if (db == 0) "0 dB" else "%+d dB".format(db)) { sv.uiSet("micGain", db) } }
-                val src = s.optString("micSource", "auto")
-                chip(preset("MIC AUTO", src == "auto") { sv.uiSet("micSource", "auto"); later(400) })
-                caps.optJSONArray("mics")?.let { a ->
-                    for (i in 0 until a.length()) { val m = a.getJSONObject(i); val id = m.optString("id")
-                        chip(preset(m.optString("name").take(22), src == id) { sv.uiSet("micSource", id); later(400) }) }
-                }
-            }
-            "conn" -> {
-                // o cabo USB sempre funciona; a rede (Wi-Fi) so quando ligada aqui
-                val net = sv.netOn
-                chip(preset(if (net) "WI-FI LIGADO" else "WI-FI DESLIGADO", net) { sv.setNet(!net); later(300) })
-                if (net) {
-                    chip(label("CÓDIGO  " + sv.pairPin().chunked(3).joinToString(" ") + "  ", 17f, Color.WHITE, bold = true, mono = true))
-                    chip(label("pedido uma vez a cada computador na rede (" + sv.pairedCount() + " pareado" + (if (sv.pairedCount() == 1) "" else "s") + ")   ", 11f, gray))
-                    chip(preset("NOVO CÓDIGO", false) { confirm("Gerar um código novo? Os computadores pareados pela rede terão de parear de novo.") { sv.resetPairing(); later(250) } }
-                        .apply { setTextColor(Color.rgb(255, 120, 105)) })
-                } else chip(label("  só o cabo USB conecta · ligue para usar pela rede, sem cabo", 11f, gray))
-            }
-            "presets" -> {
-                chip(preset("+ SALVAR", false, color = ink3) { askPresetName() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })
-                for (n in sv.presetNames()) {
-                    val del = { confirm("Excluir o preset \"$n\"?") { sv.deletePreset(n); later(250) } }
-                    // nome (aplica) + X (exclui), colados como um botao so
-                    chip(preset(n, false, raw = true) { sv.loadPreset(n); Toast.makeText(this, L.t("Preset \"$n\" aplicado"), Toast.LENGTH_SHORT).show(); later(700) }.apply {
-                        setOnLongClickListener { del(); true }
-                        (layoutParams as LinearLayout.LayoutParams).rightMargin = dpi(1)
-                    })
-                    chip(preset("✕", false) { del() }.apply { setTextColor(Color.rgb(255, 120, 105)); setPadding(dpi(12), dpi(9), dpi(12), dpi(9)) })
-                }
-                chip(preset("RESETAR", false) { confirm("Voltar todos os controles de imagem ao automático?") { sv.resetCamera(); later(700) } }
-                    .apply { setTextColor(Color.rgb(255, 120, 105)) })
-                chip(label("  toque no nome aplica · ✕ exclui", 11f, gray))
-            }
-            "zoom" -> {
-                val n = ((zoomMax(caps) - 1.0) / 0.1 + 0.001).toInt().coerceAtLeast(0)
-                for (i in 0..n) { val z = Math.round((1.0 + i * 0.1) * 10) / 10.0; item("%.1f×".format(z)) { sv.uiSet("zoom", z) } }
-                cur = ((s.optDouble("zoom", 1.0) - 1.0) / 0.1).roundToInt().coerceIn(0, n)
-            }
-        }
-        strip.visibility = if (presetRow.childCount == 0) View.GONE else View.VISIBLE
-        wheelActs = acts; wheelLive = live; wheelApplied = cur
-        wheel.set(labels.map { L.t(it) }, cur)
-        wheel.visibility = if (labels.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    /** Pergunta de sim/nao desenhada na propria tela (nao e um dialogo do sistema), para tambem funcionar pelo espelho. */
-    private fun confirm(msg: String, yes: () -> Unit) {
-        val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); isClickable = true }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(18), dpi(22), dpi(14))
-            background = round(Color.rgb(20, 20, 22), 6f, ink3)
-        }
-        box.addView(label(msg, 15f, Color.WHITE).apply { maxLines = 4 }, LinearLayout.LayoutParams(dpi(360), -2))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-        fun close() { rootView.removeView(scrim) }
-        row.addView(preset("NÃO", false) { close() })
-        row.addView(preset("SIM", true) { close(); yes() })
-        box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(16) })
-        scrim.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        rootView.addView(scrim, FrameLayout.LayoutParams(-1, -1))
-    }
-
     /** Qualquer toque conta como uso (adia a espera automatica) e acorda a camera que dormiu sozinha. */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) svc()?.touched()
         return super.dispatchTouchEvent(ev)
     }
 
-    /**
-     * Menu de segurar na tela: liga/desliga a camera, trava o foco no ponto e apaga a tela.
-     * Desenhado no proprio app (como as confirmacoes), para tambem funcionar pelo espelho.
-     */
-    private fun holdMenu(lockFocus: (() -> Unit)?) {
-        val sv = svc() ?: return
-        menuView?.let { rootView.removeView(it) }
-        val on = sv.camOn()
-        val scrim = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); isClickable = true }
-        fun close() { rootView.removeView(scrim); menuView = null }
-        scrim.setOnClickListener { close() }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dpi(10), dpi(10), dpi(10), dpi(10))
-            background = round(Color.rgb(20, 20, 22), 6f, ink3); isClickable = true
-        }
-        fun item(text: String, strong: Boolean, act: () -> Unit) =
-            box.addView(preset(text, strong) { close(); act() }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dpi(260), -2).apply { topMargin = dpi(4); bottomMargin = dpi(4) })
-        item(if (on) "DESLIGAR CÂMERA" else "LIGAR CÂMERA", true) {
-            sv.uiCam(!on)
-            camOffView.visibility = if (on) View.VISIBLE else View.GONE
-            later(900)
-        }
-        if (on && lockFocus != null) item("TRAVAR FOCO AQUI", false) { lockFocus() }
-        if (standby) item("LIGAR TELA", false) { setStandby(false) } else item("DESLIGAR TELA", false) { setStandby(true) }
-        // quanto tempo sem ninguem vendo, gravando ou mexendo ate a camera se desligar sozinha
-        val steps = listOf(0, 2, 5, 10, 30)
-        val cur = sv.autoOff
-        item("ESPERA AUTOMÁTICA: " + (if (cur == 0) "NUNCA" else "$cur MIN"), false) {
-            sv.setAutoOff(steps[(steps.indexOf(cur).coerceAtLeast(0) + 1) % steps.size])
-            h.postDelayed({ holdMenu(lockFocus) }, 150)
-        }
-        item(if (L.en) "LANGUAGE: EN  (PT-BR)" else "IDIOMA: PT-BR  (EN)", false) {
-            sv.setLang(if (L.en) "pt" else "en")
-            h.postDelayed({ if (L.en != langShown) { langShown = L.en; recreate() } else holdMenu(lockFocus) }, 200)
-        }
-        item("FECHAR", false) { }
-        scrim.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        rootView.addView(scrim, FrameLayout.LayoutParams(-1, -1))
-        menuView = scrim
-    }
-
     /** Salva o estado atual com o proximo nome livre ("Preset 3"); o nome pode ser trocado salvando pelo painel. */
-    private fun askPresetName() {
+    internal fun askPresetName() {
         val sv = svc() ?: return
         val have = sv.presetNames().toSet()
         var n = 1
@@ -690,13 +398,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         later(300)
     }
 
-    private fun lutName(v: String) = when (v) { "none" -> "SEM LUT"; Luts.REC709 -> "REC.709"; else -> v.uppercase().take(16) }
+    internal fun lutName(v: String) = when (v) { "none" -> "SEM LUT"; Luts.REC709 -> "REC.709"; else -> v.uppercase().take(16) }
 
     /** Abre o seletor de arquivos do Android para importar uma LUT .cube. */
-    private fun pickLut() {
+    internal fun pickLut() {
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 77)
-        } catch (_: Exception) { Toast.makeText(this, L.t("Nenhum seletor de arquivos disponível"), Toast.LENGTH_SHORT).show() }
+        } catch (err: Exception) { Diag.e(err); Toast.makeText(this, L.t("Nenhum seletor de arquivos disponível"), Toast.LENGTH_SHORT).show() }
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -714,14 +422,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                     out.toString("UTF-8")
                 } ?: ""
                 svc()?.importCube(name, text)?.let { msg = "LUT \"$it\" importada" }
-            } catch (_: Exception) {}
+            } catch (err: Exception) { Diag.e(err) }
             h.post { Toast.makeText(this, L.t(msg), Toast.LENGTH_LONG).show(); goImmersive(); later(500) }
         }.start()
     }
 
-    private fun sizeName(v: String) = when (v) { "3840x2160" -> "4K"; "1920x1080" -> "1080p"; "1280x720" -> "720p"; "same" -> "= OBS"; else -> v }
+    internal fun sizeName(v: String) = when (v) { "3840x2160" -> "4K"; "1920x1080" -> "1080p"; "1280x720" -> "720p"; "same" -> "= OBS"; else -> v }
 
-    private fun lockChip(s: JSONObject, key: String, name: String) =
+    internal fun lockChip(s: JSONObject, key: String, name: String) =
         preset(name, s.optBoolean(key), color = amber) { svc()?.let { it.uiSet(key, !it.snapshot().optBoolean(key)) }; later(0) }
             .apply { if (s.optBoolean(key)) setTextColor(ink) }
 
@@ -788,7 +496,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
 
     // ------------------------------------------------------------------ ferramentas, servico, monitor
 
-    private fun applyAssists() {
+    internal fun applyAssists() {
         val e = engine() ?: return
         e.peaking = peaking; e.zebra = zebra; e.falseColor = falseColor; e.histogramOn = histo
         e.zebraLevel = if (zebraLevel >= 100) 0.985f else zebraLevel / 100f
@@ -802,7 +510,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         e.setMeter(audioMeter && !standby)
     }
 
-    private fun setStandby(v: Boolean) {
+    internal fun applyStandby(v: Boolean) {
         standby = v
         svc()?.screenStandby = v
         standbyView.visibility = if (v) View.VISIBLE else View.GONE
@@ -842,7 +550,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     // A imagem do monitor (com zebra, false color etc.) vem do SurfaceView por PixelCopy; os controles sao
     // desenhados por cima. Vira um JPEG pequeno, so enquanto o dock estiver pedindo.
 
-    private lateinit var rootView: FrameLayout
+    internal lateinit var rootView: FrameLayout
     @Volatile private var mirrorJpeg: ByteArray? = null
     @Volatile private var mirrorAskedAt = 0L
     private var mirrorBusy = false
@@ -898,7 +606,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     }
 
     /** Foco manual (0..1) escrito como distancia, quando a lente informa a escala. */
-    private fun focusLabel(v: Double, caps: JSONObject): String {
+    internal fun focusLabel(v: Double, caps: JSONObject): String {
         val min = caps.optDouble("minFocus", 0.0)
         if (v <= 0.0005) return "∞"
         if (min <= 0 || !caps.optBoolean("focusCal")) return "%.2f".format(v)
@@ -906,7 +614,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         return if (m >= 1.0) "%.1f m".format(m) else "%.0f cm".format(m * 100)
     }
 
-    private val screenRequest: (Boolean) -> Unit = { on -> if (on == standby) setStandby(!on) }
+    private val screenRequest: (Boolean) -> Unit = { on -> if (on == standby) applyStandby(!on) }
 
     private val mirrorTick = object : Runnable {
         override fun run() {
@@ -914,7 +622,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 sv.setScreenSource(mirrorSource); sv.onTouch = remoteTouch
                 sv.onScreen = screenRequest
                 sv.onPhotoUi = photoDone
-                sv.wantStandby?.let { w -> sv.wantStandby = null; if (w != standby) setStandby(w) }
+                sv.wantStandby?.let { w -> sv.wantStandby = null; if (w != standby) applyStandby(w) }
             }
             if (System.currentTimeMillis() - mirrorAskedAt < 2500) grabScreen() else mirrorJpeg = null
             h.postDelayed(this, 140)
@@ -942,15 +650,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                         val o = ByteArrayOutputStream(96 * 1024)
                         bmp.compress(Bitmap.CompressFormat.JPEG, 72, o)
                         mirrorJpeg = o.toByteArray()
-                    } catch (_: Exception) {}
+                    } catch (err: Exception) { Diag.e(err) }
                     h.post { mirrorBusy = false }
                 }
-            } catch (_: Exception) { mirrorBusy = false }
+            } catch (err: Exception) { Diag.e(err); mirrorBusy = false }
         }
         if (standby || !attached || !surface.holder.surface.isValid) { bmp.eraseColor(Color.BLACK); finish() }
         else try {
             PixelCopy.request(surface, bmp, { r -> if (r != PixelCopy.SUCCESS) bmp.eraseColor(Color.BLACK); finish() }, h)
-        } catch (_: Exception) { bmp.eraseColor(Color.BLACK); finish() }
+        } catch (err: Exception) { Diag.e(err); bmp.eraseColor(Color.BLACK); finish() }
     }
 
     override fun onDestroy() { super.onDestroy(); mirrorThread.quitSafely() }
@@ -967,7 +675,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         @Suppress("DEPRECATION") val free = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
         val mins = if (bitrateKbps > 0) free * 8 / (bitrateKbps * 1000L + 128_000L) / 60 else 0
         "%.0f GB · %s".format(free / 1e9, if (mins >= 60) "${mins / 60}h%02d".format(mins % 60) else "$mins min")
-    } catch (_: Exception) { "" }
+    } catch (err: Exception) { Diag.e(err); "" }
 
     // timecode e medidor de audio pedem atualizacao mais rapida que o resto
     private val fast = object : Runnable {
@@ -1053,333 +761,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         if (level) overlay.invalidate()
     }
 
-    /**
-     * Roleta de valores, em pe na borda direita: arrasta (ou da um impulso) e o valor do centro e o escolhido.
-     * Vibra a cada valor que passa; tocar num valor acima ou abaixo leva ate ele.
-     */
-    inner class Wheel(ctx: Context) : View(ctx) {
-        private var items: List<String> = emptyList()
-        private var index = 0
-        private var pos = 0f                         // posicao continua, em px (indice * gap)
-        private val gap = dp(46f)
-        private var touching = false
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val scroller = OverScroller(ctx)
-        private val bold = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        private val normal = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-
-        fun busy() = touching || !scroller.isFinished
-        fun stop() { scroller.forceFinished(true); touching = false }
-
-        fun set(list: List<String>, i: Int) {
-            items = list
-            p.textSize = dp(19f); p.typeface = bold
-            val w = maxOf(dp(84f), (list.maxOfOrNull { p.measureText(it) } ?: 0f) + dp(40f)).toInt()
-            if (layoutParams.width != w) { layoutParams.width = w; requestLayout() }
-            index = i.coerceIn(0, (list.size - 1).coerceAtLeast(0))
-            pos = index * gap
-            invalidate()
-        }
-
-        private fun maxPos() = (items.size - 1).coerceAtLeast(0) * gap
-
-        private fun moveTo(np: Float) {
-            pos = np.coerceIn(0f, maxPos())
-            val i = (pos / gap).roundToInt()
-            if (i != index) { index = i; tick(); onWheel(i, false) }
-            invalidate()
-        }
-
-        /** Encaixa no valor mais proximo e avisa que parou. */
-        private fun settle() {
-            val target = index * gap
-            if (abs(pos - target) > 1f) { scroller.startScroll(0, pos.toInt(), 0, (target - pos).toInt(), 140); postInvalidateOnAnimation() }
-            else { pos = target; invalidate(); onWheel(index, true) }
-        }
-
-        private val det = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
-            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean { moveTo(pos + dy); return true }
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                scroller.fling(0, pos.toInt(), 0, (-vy * 0.7f).toInt(), 0, 0, 0, maxPos().toInt())
-                postInvalidateOnAnimation(); return true
-            }
-            override fun onSingleTapUp(e: MotionEvent): Boolean {
-                val t = (index + ((e.y - height / 2f) / gap).roundToInt()).coerceIn(0, (items.size - 1).coerceAtLeast(0))
-                if (t != index) { scroller.startScroll(0, pos.toInt(), 0, (t * gap - pos).toInt(), 180); postInvalidateOnAnimation() }
-                return true
-            }
-        })
-
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (items.isEmpty()) return true
-            touching = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
-            det.onTouchEvent(e)
-            if (!touching && scroller.isFinished) settle()
-            return true
-        }
-
-        override fun computeScroll() {
-            if (scroller.isFinished) return
-            if (scroller.computeScrollOffset()) {
-                moveTo(scroller.currY.toFloat())
-                if (scroller.isFinished) { if (!touching) settle() } else postInvalidateOnAnimation()
-            } else if (!touching) settle()
-        }
-
-        override fun onDraw(c: Canvas) {
-            if (items.isEmpty()) return
-            val cy = height / 2f
-            val edge = width - dp(6f)                 // os tracos da regua ficam na borda direita
-            val tx = (width - dp(16f)) / 2f
-            p.style = Paint.Style.FILL; p.color = Color.argb(170, 11, 11, 12)
-            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-            // janela do valor escolhido
-            p.color = Color.argb(70, 45, 107, 235)
-            c.drawRoundRect(dp(5f), cy - gap / 2 + dp(3f), width - dp(18f), cy + gap / 2 - dp(3f), dp(5f), dp(5f), p)
-            val first = ((pos - cy) / gap).toInt().coerceAtLeast(0)
-            val last = (((pos + cy) / gap).toInt() + 1).coerceAtMost(items.size - 1)
-            p.textAlign = Paint.Align.CENTER
-            for (i in first..last) {
-                val y = cy + i * gap - pos
-                val fade = (1f - abs(y - cy) / cy).coerceIn(0.12f, 1f)
-                val sel = i == index
-                p.typeface = if (sel) bold else normal
-                p.textSize = dp(if (sel) 19f else 15f)
-                p.color = if (sel) Color.WHITE else Color.argb((fade * 230).toInt(), 200, 200, 206)
-                c.drawText(items[i], tx, y - (p.descent() + p.ascent()) / 2f, p)
-                p.color = Color.argb((fade * 200).toInt(), 154, 154, 161)
-                c.drawRect(edge - dp(7f), y - dp(0.75f), edge, y + dp(0.75f), p)
-            }
-            p.color = blueL
-            c.drawRect(edge - dp(12f), cy - dp(1.25f), edge, cy + dp(1.25f), p)
-        }
-    }
-
-    /** Botao de gravar: anel branco com circulo vermelho; gravando, vira um quadrado vermelho. */
-    inner class RecButton(ctx: Context) : View(ctx) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        init { setOnClickListener { svc()?.toggleRecording(); postDelayed({ invalidate() }, 300) } }
-        override fun onDraw(c: Canvas) {
-            val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy)
-            p.style = Paint.Style.FILL; p.color = Color.argb(120, 11, 11, 12); c.drawCircle(cx, cy, r, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(3f); p.color = Color.WHITE; c.drawCircle(cx, cy, r - dp(2.5f), p)
-            p.style = Paint.Style.FILL; p.color = red
-            if (recording) { val q = r * 0.36f; c.drawRoundRect(cx - q, cy - q, cx + q, cy + q, dp(5f), dp(5f), p) }
-            else c.drawCircle(cx, cy, r - dp(9f), p)
-        }
-    }
-
     // ------------------------------------------------------------------ desenho das ferramentas e toques na imagem
 
-    inner class Overlay(ctx: Context) : View(ctx) {
-        var hist: IntArray? = null
-        var wave: IntArray? = null
-        var vec: IntArray? = null
-        private val waveBmp = android.graphics.Bitmap.createBitmap(96, 64, android.graphics.Bitmap.Config.ARGB_8888)
-        private val vecBmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
-        private val wavePx = IntArray(96 * 64)
-        private val vecPx = IntArray(64 * 64)
-        private val soft = Paint().apply { isFilterBitmap = true }
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val img = RectF()
-        private var focusX = 0.5f
-        private var focusY = 0.5f
-
-        private val taps = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (!img.contains(e.x, e.y)) return false
-                focusX = (e.x - img.left) / img.width(); focusY = (e.y - img.top) / img.height()
-                engine()?.focusAt(focusX, focusY)
-                focusAtMs = System.currentTimeMillis()
-                invalidate()
-                return true
-            }
-            override fun onLongPress(e: MotionEvent) {
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                val inside = img.contains(e.x, e.y) && img.width() > 0
-                val fx = if (inside) (e.x - img.left) / img.width() else 0.5f
-                val fy = if (inside) (e.y - img.top) / img.height() else 0.5f
-                holdMenu(if (!inside) null else ({
-                    focusX = fx; focusY = fy
-                    svc()?.let { it.uiSet("afManual", false); it.uiSet("afLock", true) }
-                    afLocked = true
-                    engine()?.focusAt(focusX, focusY)
-                    focusAtMs = System.currentTimeMillis()
-                    later(); invalidate()
-                }))
-            }
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                svc()?.uiSet("afLock", false); afLocked = false
-                engine()?.resetFocus(); focusAtMs = 0; later(); invalidate(); return true
-            }
-        })
-        private val pinch = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            private var z = 1.0
-            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { z = svc()?.zoom() ?: 1.0; return true }
-            override fun onScale(d: ScaleGestureDetector): Boolean {
-                z = (z * d.scaleFactor).coerceIn(1.0, 10.0)
-                val now = System.currentTimeMillis()
-                if (now - lastZoomSent > 60) { lastZoomSent = now; svc()?.uiSet("zoom", Math.round(z * 20) / 20.0) }
-                return true
-            }
-        })
-
-        override fun onTouchEvent(e: MotionEvent): Boolean { pinch.onTouchEvent(e); taps.onTouchEvent(e); return true }
-
-        private fun frame(c: Canvas, r: RectF, color: Int, w: Float) {
-            p.style = Paint.Style.STROKE; p.strokeWidth = w; p.color = color; c.drawRect(r, p)
-        }
-
-        override fun onDraw(c: Canvas) {
-            val e = engine() ?: return
-            val ow = e.outW.toFloat(); val oh = e.outH.toFloat()
-            if (ow <= 0f || width == 0) return
-            val sc = minOf(width / ow, height / oh)
-            img.set((width - ow * sc) / 2f, (height - oh * sc) / 2f, (width + ow * sc) / 2f, (height + oh * sc) / 2f)
-            val line = dp(1f)
-
-            var area = img
-            if (guide != 0) {
-                val r = guideRatios[guide]
-                var gw = img.width(); var gh = gw / r
-                if (gh > img.height()) { gh = img.height(); gw = gh * r }
-                val g = RectF(img.centerX() - gw / 2, img.centerY() - gh / 2, img.centerX() + gw / 2, img.centerY() + gh / 2)
-                p.style = Paint.Style.FILL; p.color = Color.argb(140, 0, 0, 0)
-                c.drawRect(img.left, img.top, img.right, g.top, p); c.drawRect(img.left, g.bottom, img.right, img.bottom, p)
-                c.drawRect(img.left, g.top, g.left, g.bottom, p); c.drawRect(g.right, g.top, img.right, g.bottom, p)
-                frame(c, g, Color.argb(230, 91, 141, 240), line * 1.5f)
-                area = g
-            }
-            if (safe) {
-                for ((k, a) in listOf(0.90f to 170, 0.80f to 110)) {
-                    val w = area.width() * k; val hh = area.height() * k
-                    frame(c, RectF(area.centerX() - w / 2, area.centerY() - hh / 2, area.centerX() + w / 2, area.centerY() + hh / 2), Color.argb(a, 255, 255, 255), line)
-                }
-            }
-            if (grid) {
-                p.style = Paint.Style.STROKE; p.strokeWidth = line; p.color = Color.argb(110, 255, 255, 255)
-                for (i in 1..2) {
-                    val x = area.left + area.width() * i / 3f; c.drawLine(x, area.top, x, area.bottom, p)
-                    val y = area.top + area.height() * i / 3f; c.drawLine(area.left, y, area.right, y, p)
-                }
-                val k = dp(9f)
-                p.color = Color.argb(190, 255, 255, 255)
-                c.drawLine(img.centerX() - k, img.centerY(), img.centerX() + k, img.centerY(), p)
-                c.drawLine(img.centerX(), img.centerY() - k, img.centerX(), img.centerY() + k, p)
-            }
-            if (level) {
-                val ok = abs(roll) < 1.0f
-                val len = minOf(img.width(), img.height()) * 0.22f
-                p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = if (ok) green else Color.argb(230, 255, 255, 255)
-                c.save(); c.rotate(-roll, img.centerX(), img.centerY())
-                c.drawLine(img.centerX() - len, img.centerY(), img.centerX() - dp(14f), img.centerY(), p)
-                c.drawLine(img.centerX() + dp(14f), img.centerY(), img.centerX() + len, img.centerY(), p)
-                c.restore()
-                p.style = Paint.Style.FILL; p.textSize = dp(12f); p.typeface = Typeface.MONOSPACE; p.textAlign = Paint.Align.CENTER
-                c.drawText("%+.1f°".format(roll), img.centerX(), img.centerY() + dp(30f), p)
-            }
-            if (e.afPoint != null) {
-                val fresh = System.currentTimeMillis() - focusAtMs < 1200
-                val fx = img.left + focusX * img.width(); val fy = img.top + focusY * img.height()
-                val hs = dp(if (fresh) 34f else 26f)
-                frame(c, RectF(fx - hs, fy - hs, fx + hs, fy + hs), if (afLocked) amber else if (fresh) blueL else Color.argb(200, 255, 255, 255), dp(if (fresh || afLocked) 2f else 1.3f))
-                if (afLocked) {
-                    p.style = Paint.Style.FILL; p.color = amber; p.textSize = dp(10f); p.typeface = Typeface.MONOSPACE; p.textAlign = Paint.Align.CENTER
-                    c.drawText("AF-L", fx, fy - hs - dp(5f), p)
-                }
-                if (fresh) postInvalidateDelayed(120)
-            }
-
-            // canto inferior esquerdo, acima da barra de ferramentas: medidor de audio e, sobre ele, o histograma
-            val x0 = dp(128f); val w = dp(150f)
-            var bottom = bottomBar.top - dp(12f)
-            if (audioMeter) {
-                val mh = dp(7f); val y = bottom - mh
-                p.style = Paint.Style.FILL; p.color = Color.argb(150, 11, 11, 12)
-                c.drawRoundRect(x0 - dp(6f), y - dp(16f), x0 + w + dp(6f), y + mh + dp(6f), dp(8f), dp(8f), p)
-                p.color = gray; p.textSize = dp(9f); p.typeface = Typeface.MONOSPACE; p.textAlign = Paint.Align.LEFT
-                c.drawText("MIC  %.0f dB".format(meterPeak.coerceAtLeast(-60f)), x0, y - dp(4f), p)
-                fun xOf(db: Float) = x0 + w * ((db + 60f) / 60f).coerceIn(0f, 1f)
-                p.color = ink3; c.drawRect(x0, y, x0 + w, y + mh, p)
-                val lvl = xOf(meterDb)
-                p.color = green; c.drawRect(x0, y, minOf(lvl, xOf(-18f)), y + mh, p)
-                if (meterDb > -18f) { p.color = amber; c.drawRect(xOf(-18f), y, minOf(lvl, xOf(-6f)), y + mh, p) }
-                if (meterDb > -6f) { p.color = red; c.drawRect(xOf(-6f), y, lvl, y + mh, p) }
-                p.color = Color.WHITE; val px = xOf(meterPeak); c.drawRect(px - dp(1f), y, px + dp(1f), y + mh, p)
-                bottom = y - dp(24f)
-            }
-            val hg = hist
-            if (hg != null) {
-                val hh = dp(60f); val y0 = bottom - hh
-                p.style = Paint.Style.FILL; p.color = Color.argb(150, 11, 11, 12)
-                c.drawRoundRect(x0 - dp(6f), y0 - dp(6f), x0 + w + dp(6f), y0 + hh + dp(6f), dp(8f), dp(8f), p)
-                val max = (hg.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
-                val bw = w / hg.size
-                for (i in hg.indices) {
-                    p.color = when { i >= 60 -> red; i <= 2 -> blueL; else -> Color.argb(230, 255, 255, 255) }
-                    val bh = hh * Math.sqrt((hg[i] / max).toDouble()).toFloat()
-                    c.drawRect(x0 + i * bw, y0 + hh - bh, x0 + (i + 1) * bw, y0 + hh, p)
-                }
-            }
-            // rosto acompanhado pelo foco
-            val fp = e.facePoint
-            if (fp != null && e.afPoint == null) {
-                val fx = img.left + fp[0] * img.width(); val fy = img.top + fp[1] * img.height(); val hs = fp[2] * maxOf(img.width(), img.height())
-                frame(c, RectF(fx - hs, fy - hs, fx + hs, fy + hs), Color.argb(220, 60, 220, 120), dp(1.5f))
-            }
-            // branco pelo cartao: onde por o cartao
-            if (svc()?.wbCardActive() == true) {
-                val hs = minOf(img.width(), img.height()) * 0.1f
-                frame(c, RectF(img.centerX() - hs, img.centerY() - hs, img.centerX() + hs, img.centerY() + hs), amber, dp(2f))
-                p.style = Paint.Style.FILL; p.color = amber; p.textSize = dp(12f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
-                c.drawText(L.t("cartão cinza ou branco aqui"), img.centerX(), img.centerY() + hs + dp(18f), p)
-                postInvalidateDelayed(200)
-            }
-            // waveform e vectorscope, no canto inferior direito (a esquerda da roleta, se ela estiver aberta)
-            var sx1 = (if (wheel.visibility == View.VISIBLE) wheel.left.toFloat() else width.toFloat()) - dp(18f)
-            val sBottom = bottomBar.top - dp(12f)
-            val vv = vec
-            if (vv != null) {
-                val sz = dp(104f); val r = RectF(sx1 - sz, sBottom - sz, sx1, sBottom)
-                var mx = 1; for (q in vv) if (q > mx) mx = q
-                for (i in 0 until 64 * 64) { val q = vv[i]; val row = 63 - i / 64
-                    vecPx[row * 64 + i % 64] = if (q == 0) 0 else Color.argb((60 + 195 * Math.sqrt(q.toDouble() / mx)).toInt().coerceAtMost(255), 190, 255, 205) }
-                vecBmp.setPixels(vecPx, 0, 64, 0, 0, 64, 64)
-                p.style = Paint.Style.FILL; p.color = Color.argb(170, 11, 11, 12); c.drawRoundRect(r.left - dp(5f), r.top - dp(5f), r.right + dp(5f), r.bottom + dp(5f), dp(5f), dp(5f), p)
-                c.drawBitmap(vecBmp, null, r, soft)
-                p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = Color.argb(110, 255, 255, 255)
-                c.drawCircle(r.centerX(), r.centerY(), sz * 0.46f, p)
-                c.drawLine(r.centerX() - dp(4f), r.centerY(), r.centerX() + dp(4f), r.centerY(), p); c.drawLine(r.centerX(), r.centerY() - dp(4f), r.centerX(), r.centerY() + dp(4f), p)
-                // linha do tom de pele
-                p.color = Color.argb(200, 240, 190, 60)
-                c.drawLine(r.centerX(), r.centerY(), r.centerX() - 0.545f * sz * 0.46f, r.centerY() - 0.839f * sz * 0.46f, p)
-                sx1 = r.left - dp(16f)
-            }
-            val ww = wave
-            if (ww != null) {
-                val wd = dp(200f); val ht = dp(104f); val r = RectF(sx1 - wd, sBottom - ht, sx1, sBottom)
-                var mx = 1; for (q in ww) if (q > mx) mx = q
-                for (col in 0 until 96) for (lv in 0 until 64) { val q = ww[col * 64 + lv]
-                    wavePx[(63 - lv) * 96 + col] = if (q == 0) 0 else Color.argb((50 + 205 * Math.sqrt(q.toDouble() / mx)).toInt().coerceAtMost(255), 190, 255, 205) }
-                waveBmp.setPixels(wavePx, 0, 96, 0, 0, 96, 64)
-                p.style = Paint.Style.FILL; p.color = Color.argb(170, 11, 11, 12); c.drawRoundRect(r.left - dp(5f), r.top - dp(5f), r.right + dp(5f), r.bottom + dp(5f), dp(5f), dp(5f), p)
-                c.drawBitmap(waveBmp, null, r, soft)
-                // linhas de referencia: 100%, 50% e 0%
-                p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = Color.argb(70, 255, 255, 255)
-                for (k in 0..2) { val yy = r.top + ht * k / 2f; c.drawLine(r.left, yy, r.right, yy, p) }
-            }
-            // tally: esta camera esta no ar no OBS
-            if (tallyShow && svc()?.tally() == true) {
-                p.style = Paint.Style.STROKE; p.strokeWidth = dp(6f); p.color = red; c.drawRect(dp(3f), dp(3f), width - dp(3f), height - dp(3f), p)
-                p.style = Paint.Style.FILL; p.textSize = dp(12f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
-                val tw = dp(64f); val ty = (if (strip.visibility == View.VISIBLE) strip.bottom.toFloat() else img.top) + dp(64f)
-                c.drawRoundRect(width / 2f - tw / 2, ty - dp(16f), width / 2f + tw / 2, ty + dp(6f), dp(4f), dp(4f), p)
-                p.color = Color.WHITE; c.drawText(L.t("NO AR"), width / 2f, ty, p)
-            }
-            // gravando: moldura vermelha em volta da tela inteira
-            if (recording) { p.style = Paint.Style.STROKE; p.strokeWidth = dp(4f); p.color = red; c.drawRect(dp(2f), dp(2f), width - dp(2f), height - dp(2f), p) }
-        }
-    }
 }

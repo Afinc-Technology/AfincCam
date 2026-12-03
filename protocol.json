@@ -1,0 +1,30 @@
+{
+  "_": "Referencia do protocolo do Afinc Cam. Cada lado tem as suas constantes (Proto.kt no telefone, Proto.cs no Windows); o teste tools/test/protocol.test.mjs confere que todos batem com este arquivo.",
+  "ports": {
+    "http": 8080,
+    "guest": 8081,
+    "secure": 8444,
+    "discovery": 8095,
+    "feed": 8093
+  },
+  "portsNote": {
+    "http": "telefone: paginas, estado e os WebSockets /stream, /control e /audio",
+    "guest": "telefone, interna: quem chega pelo canal cifrado ainda sem pareamento",
+    "secure": "telefone: canal cifrado para a rede",
+    "discovery": "telefone: descoberta por UDP na rede local",
+    "feed": "computador: o aplicativo do Windows entrega os quadros ao driver da camera"
+  },
+  "stream": {
+    "key": 1,
+    "delta": 2,
+    "audio": 3
+  },
+  "commands": [
+    "ping", "idr", "stats", "get", "vis",
+    "set", "cam", "cam_toggle", "screen", "touch",
+    "rec_start", "rec_stop", "rec_toggle", "photo", "lens_next",
+    "preset_save", "preset_load", "preset_del", "preset_index", "reset",
+    "wb_card", "lut_chunk", "lut_del",
+    "auto_off", "net", "lang", "test"
+  ]
+}

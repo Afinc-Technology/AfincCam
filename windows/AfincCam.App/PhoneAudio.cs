@@ -29,7 +29,7 @@ public sealed class PhoneAudio : IDisposable
             using var en = new MMDeviceEnumerator();
             foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)) { list.Add((d.ID, d.FriendlyName)); d.Dispose(); }
         }
-        catch { }
+        catch (Exception err) { Tools.Log("PhoneAudio: " + err.GetType().Name + ": " + err.Message); }
         return list;
     }
 

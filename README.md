@@ -133,6 +133,9 @@ o app no telefone, recarrega a fonte quando a câmera volta e ajusta o tamanho d
 - Segurar o dedo na tela abre um menu para ligar ou desligar a câmera, travar o foco, apagar a tela e ajustar a
   espera automática.
 - Trava de toque e monitor desligado para sessões longas.
+- Diagnóstico: "Copiar diagnóstico" no menu de segurar, no painel e no menu da bandeja do Windows junta num texto o
+  aparelho, a versão, o que a câmera oferece, os ajustes e as últimas ocorrências. É o que enviar quando algo não
+  funcionar no seu telefone. O texto não leva código de pareamento, chaves nem nomes de arquivos.
 - Português (padrão) e inglês. Troca-se pelo botão PT-BR / EN no topo do painel ou pelo menu de segurar no
   telefone, e a escolha fica guardada. O aplicativo do Windows tem a mesma opção no menu da bandeja.
 - Espera automática: sem ninguém vendo a imagem, gravando ou mexendo por um tempo (10 minutos por padrão), a câmera
@@ -249,6 +252,7 @@ Para medir no seu equipamento: `node tools/cam.mjs watch 10`.
 ## Para quem desenvolve
 
 ```
+protocol.json             portas, tipos de mensagem e nomes de comando (a referência de todos os lados)
 app/                      app Android (Kotlin, Camera2, OpenGL, MediaCodec)
   src/main/assets/        páginas servidas pelo telefone: receptor do OBS, painel e pareamento
 windows/AfincCam.App/     aplicativo do Windows (painel, decodificador, ligação com o telefone e com o OBS)
@@ -275,22 +279,33 @@ ligada nas opções do desenvolvedor.
 Requisitos: .NET 10 SDK, Inno Setup 6, o `adb` (Android platform-tools) e o APK já compilado.
 
 ```
-windows\montar-instalador.cmd -Versao 1.5.0     # gera windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.6.0     # gera windows\dist\AfincCam-Setup.exe
 ```
 
 O driver roda dentro do serviço de câmeras do Windows e precisa ser registrado como administrador; por isso o
 caminho normal de teste é instalar o Setup gerado.
+
+### Testes
+
+```
+tools\test.ps1                   # roda tudo: os testes do app (Gradle) e os das páginas e do protocolo (Node)
+```
+
+Cobrem a lógica que não depende do telefone: tradução, conferência de origem dos pedidos, comandos por endereço,
+cifra do canal da rede, redução de imagem da câmera do Windows e o protocolo. As portas, os tipos de mensagem e os
+nomes de comando ficam em [protocol.json](protocol.json); um teste confere que o telefone, o aplicativo do Windows,
+as páginas e os scripts batem com ele. Câmera, codificação e interface continuam testadas à mão.
 
 ### Ferramentas (`tools/`)
 
 | Arquivo | Para quê |
 |---|---|
 | `build.ps1`, `build-deploy.ps1`, `setup-toolchain.ps1` | build e ambiente no Windows |
+| `test.ps1`, `test/` | testes automatizados |
 | `cam.mjs` | `state`, `watch [s]`, `set <chave> <valor>` pela linha de comando |
 | `cam-helper.mjs` | para quem usa só o OBS: mantém túnel USB, app e fonte do OBS de pé |
 | `obs-setup.mjs` | cria a fonte no OBS; `--substituir "Nome"` entra no lugar de outra fonte |
 | `dev-serve.mjs` | serve as páginas localmente para editar sem recompilar |
-| `wincam.cmd`, `wincam/` | caminho antigo, pela câmera virtual do OBS; substituído pelo Afinc Cam para Windows |
 
 Variáveis de ambiente dos scripts: `AFINCCAM_SOURCE` (nome da fonte no OBS), `AFINCCAM_OBS`, `AFINCCAM_PORT`.
 

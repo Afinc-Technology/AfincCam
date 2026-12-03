@@ -36,8 +36,7 @@ import kotlin.concurrent.thread
  */
 class Secure(private val auth: Auth, private val trustedPort: Int, private val guestPort: Int) {
     companion object {
-        const val PORT = 8444
-        private const val MAX = 1 shl 17
+        const val PORT = Proto.SECURE_PORT
     }
 
     private var ss: ServerSocket? = null
@@ -57,7 +56,7 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
                 try {
                     val c = s.accept()
                     thread(name = "sec-conn", isDaemon = true) { serve(c) }
-                } catch (_: Exception) { if (running) Thread.sleep(100) }
+                } catch (err: Exception) { Diag.e(err); if (running) Thread.sleep(100) }
             }
         }
     }
@@ -70,13 +69,6 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
 
     /** O pareamento foi refeito: derruba quem estava dentro. */
     fun dropAll() { for (s in open) try { s.close() } catch (_: Exception) {} }
-
-    private fun hmac(key: ByteArray, vararg parts: ByteArray): ByteArray {
-        val m = Mac.getInstance("HmacSHA256")
-        m.init(SecretKeySpec(key, "HmacSHA256"))
-        for (p in parts) m.update(p)
-        return m.doFinal()
-    }
 
     private fun serve(net: Socket) {
         var inner: Socket? = null
@@ -104,10 +96,7 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
             val pub = kp.public.encoded
             out.write(ns); out.write(pub.size shr 8); out.write(pub.size and 0xff); out.write(pub); out.flush()
 
-            // HKDF-SHA256: sal = os dois numeros aleatorios; material = segredo combinado (+ chave do pareamento)
-            val prk = hmac(nc + ns, shared, token?.toByteArray() ?: ByteArray(0))
-            val kIn = hmac(prk, "afc c2s".toByteArray(), byteArrayOf(1))
-            val kOut = hmac(prk, "afc s2c".toByteArray(), byteArrayOf(1))
+            val (kIn, kOut) = SecureCodec.keys(shared, token, nc, ns)
 
             net.soTimeout = 0
             val s = Socket()
@@ -115,15 +104,15 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
             s.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), if (token != null) trustedPort else guestPort), 2000)
             inner = s
             val t = thread(name = "sec-out", isDaemon = true) {
-                try { seal(s.getInputStream(), out, kOut) } catch (_: Exception) {}
+                try { SecureCodec.seal(s.getInputStream(), out, kOut) } catch (err: Exception) { Diag.e(err) }
                 try { net.close() } catch (_: Exception) {}
                 try { s.close() } catch (_: Exception) {}
             }
-            try { unseal(ins, s.getOutputStream(), kIn) } catch (_: Exception) {}
+            try { SecureCodec.unseal(ins, s.getOutputStream(), kIn) } catch (err: Exception) { Diag.e(err) }
             try { net.close() } catch (_: Exception) {}
             try { s.close() } catch (_: Exception) {}
             t.join(1000)
-        } catch (_: Exception) {
+        } catch (err: Exception) { Diag.e(err);
         } finally {
             open.remove(net)
             try { net.close() } catch (_: Exception) {}
@@ -131,36 +120,4 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
         }
     }
 
-    private fun nonce(n: Long) = ByteArray(12).also { for (i in 0..7) it[11 - i] = (n shr (8 * i)).toByte() }
-
-    /** Do telefone para a rede: le o que houver, cifra e manda na hora (sem esperar encher). */
-    private fun seal(src: InputStream, dst: OutputStream, key: ByteArray) {
-        val k = SecretKeySpec(key, "AES")
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        val buf = ByteArray(32768)
-        var n = 0L
-        while (true) {
-            val r = src.read(buf)
-            if (r < 0) return
-            if (r == 0) continue
-            c.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, nonce(n++)))
-            val ct = c.doFinal(buf, 0, r)
-            val head = byteArrayOf((ct.size ushr 24).toByte(), (ct.size ushr 16).toByte(), (ct.size ushr 8).toByte(), ct.size.toByte())
-            synchronized(dst) { dst.write(head); dst.write(ct); dst.flush() }
-        }
-    }
-
-    /** Da rede para o telefone. Um bloco adulterado ou fora de ordem nao decifra, e a conexao cai. */
-    private fun unseal(src: DataInputStream, dst: OutputStream, key: ByteArray) {
-        val k = SecretKeySpec(key, "AES")
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        var n = 0L
-        while (true) {
-            val len = try { src.readInt() } catch (_: java.io.EOFException) { return }
-            if (len < 16 || len > MAX) return
-            val ct = ByteArray(len); src.readFully(ct)
-            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, nonce(n++)))
-            dst.write(c.doFinal(ct)); dst.flush()
-        }
-    }
 }

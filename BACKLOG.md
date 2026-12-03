@@ -1,6 +1,6 @@
 # Backlog do Afinc Cam
 
-Versão fechada: **1.5.0** (03/12/2026). O que está aqui ficou para depois; nada disto está em andamento.
+Versão fechada: **1.6.0** (diagnóstico exportável, testes automatizados, protocolo num arquivo só e as duas classes grandes fatiadas). O que está aqui ficou para depois; nada disto está em andamento.
 
 ## Pendências de distribuição
 
@@ -10,7 +10,7 @@ O repositório é público desde 03/12/2026, com uma release só (a mais recente
   baixar na instalação ou pedir que o usuário instale.
 - **Chave de assinatura do APK.** As releases usam a chave de depuração desta máquina; um APK compilado em outra
   não atualiza por cima. Criar uma chave própria, guardada fora do repositório.
-- Sem testes automatizados nem build automático.
+- Sem build automático. Os testes automatizados (1.6.0) cobrem só a lógica que não depende do telefone.
 - Conferir o aplicativo do Windows e o instalador em inglês (entraram na 1.5.0 sem teste visual).
 
 ## Conferências pendentes

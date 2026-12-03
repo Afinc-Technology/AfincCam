@@ -22,14 +22,14 @@ public sealed class Config
     /// <summary>Atalho -> comando (o mesmo texto de http://127.0.0.1:8080/do?t=...).</summary>
     public Dictionary<string, string> Hotkeys { get; set; } = new()
     {
-        ["Ctrl+Alt+Shift+R"] = "rec_toggle",
-        ["Ctrl+Alt+Shift+C"] = "cam_toggle",
-        ["Ctrl+Alt+Shift+L"] = "lens_next",
-        ["Ctrl+Alt+Shift+F"] = "photo",
-        ["Ctrl+Alt+Shift+1"] = "preset_index&n=1",
-        ["Ctrl+Alt+Shift+2"] = "preset_index&n=2",
-        ["Ctrl+Alt+Shift+3"] = "preset_index&n=3",
-        ["Ctrl+Alt+Shift+4"] = "preset_index&n=4",
+        ["Ctrl+Alt+Shift+R"] = Proto.Cmd.RecToggle,
+        ["Ctrl+Alt+Shift+C"] = Proto.Cmd.CamToggle,
+        ["Ctrl+Alt+Shift+L"] = Proto.Cmd.LensNext,
+        ["Ctrl+Alt+Shift+F"] = Proto.Cmd.Photo,
+        ["Ctrl+Alt+Shift+1"] = Proto.Cmd.PresetIndex + "&n=1",
+        ["Ctrl+Alt+Shift+2"] = Proto.Cmd.PresetIndex + "&n=2",
+        ["Ctrl+Alt+Shift+3"] = Proto.Cmd.PresetIndex + "&n=3",
+        ["Ctrl+Alt+Shift+4"] = Proto.Cmd.PresetIndex + "&n=4",
     };
 
     public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam", "config.json");
@@ -47,17 +47,17 @@ public sealed class Config
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
         }
-        catch { }
+        catch (Exception err) { Tools.Log("Config: " + err.GetType().Name + ": " + err.Message); }
     }
 
     /// <summary>Nome do comando para mostrar na lista de atalhos.</summary>
     public static string Describe(string cmd) => cmd switch
     {
-        "rec_toggle" => L.T("gravar / parar"),
-        "cam_toggle" => L.T("ligar / desligar a câmera"),
-        "lens_next" => L.T("próxima lente"),
-        "photo" => L.T("foto"),
-        _ when cmd.StartsWith("preset_index&n=") => "preset " + cmd[15..],
+        Proto.Cmd.RecToggle => L.T("gravar / parar"),
+        Proto.Cmd.CamToggle => L.T("ligar / desligar a câmera"),
+        Proto.Cmd.LensNext => L.T("próxima lente"),
+        Proto.Cmd.Photo => L.T("foto"),
+        _ when cmd.StartsWith(Proto.Cmd.PresetIndex + "&n=") => "preset " + cmd[(Proto.Cmd.PresetIndex.Length + 3)..],
         _ => cmd
     };
 }
@@ -114,7 +114,7 @@ public sealed class Hotkeys : NativeWindow, IDisposable
         if (m.Msg == WM_HOTKEY)
         {
             int i = (int)m.WParam - 1;
-            if (i >= 0 && i < _commands.Count) { try { Pressed?.Invoke(_commands[i]); } catch { } }
+            if (i >= 0 && i < _commands.Count) { try { Pressed?.Invoke(_commands[i]); } catch (Exception err) { Tools.Log("Config: " + err.GetType().Name + ": " + err.Message); } }
         }
         base.WndProc(ref m);
     }

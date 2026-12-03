@@ -39,7 +39,7 @@ public sealed class VirtualCamera
                 c.Dispose();
             }
             Error = hr.Value == unchecked((int)0x80070005) || hr.Value == unchecked((int)0x80040154)
-                ? L.T("o driver da câmera não está instalado (rode windows\\instalar.cmd)")
+                ? L.T("o driver da câmera não está instalado (instale o Afinc Cam de novo)")
                 : L.T("a câmera não iniciou") + $" ({hr})";
         }
         catch (Exception e) { Error = e.Message; }

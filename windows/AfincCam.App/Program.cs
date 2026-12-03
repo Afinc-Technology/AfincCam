@@ -15,7 +15,7 @@ internal static class Program
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "AfincCam.App.ShowPanel");
         if (!first) { show.Set(); return; }
 
-        if (args.Contains("--autostart")) { try { Autostart.Enabled = true; } catch { } }
+        if (args.Contains("--autostart")) { try { Autostart.Enabled = true; } catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); } }
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayContext(startHidden: args.Contains("--tray"), show));
     }
@@ -23,7 +23,7 @@ internal static class Program
     /// <summary>O icone do proprio executavel (afinccam.ico); o desenho abaixo so entra se ele nao puder ser lido.</summary>
     public static Icon MakeIcon()
     {
-        try { var exe = Environment.ProcessPath; if (exe != null) { var i = Icon.ExtractAssociatedIcon(exe); if (i != null) return i; } } catch { }
+        try { var exe = Environment.ProcessPath; if (exe != null) { var i = Icon.ExtractAssociatedIcon(exe); if (i != null) return i; } } catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); }
         using var bmp = new Bitmap(64, 64);
         using (var g = Graphics.FromImage(bmp))
         {
@@ -115,13 +115,14 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_scenePresets);
         menu.Items.Add(_hotkeysOn);
         menu.Items.Add(L.T("Ver os atalhos…"), null, (_, _) => ShowHotkeys());
+        menu.Items.Add(L.T("Copiar diagnóstico"), null, async (_, _) => await CopyDiagnostics());
         menu.Items.Add(_apk);
         menu.Items.Add(_auto);
         menu.Items.Add(_lang);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Sair"), null, (_, _) => Quit());
-        try { _auto.Checked = Autostart.Enabled; } catch { }
-        _auto.CheckedChanged += (_, _) => { try { Autostart.Enabled = _auto.Checked; } catch { } };
+        try { _auto.Checked = Autostart.Enabled; } catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); }
+        _auto.CheckedChanged += (_, _) => { try { Autostart.Enabled = _auto.Checked; } catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); } };
         _addObs.Click += async (_, _) =>
         {
             var host = _link.Host;
@@ -235,7 +236,7 @@ internal sealed class TrayContext : ApplicationContext
 
         // som do telefone no Windows: precisa do microfone do telefone ligado na transmissao
         _audio.Set(_config.AudioDevice, host);
-        if (host != null && _config.AudioDevice.Length > 0 && !_micAsked && StateBool("micLive") == false) { _micAsked = true; _ = _link.Do("set&k=micLive&v=true"); }
+        if (host != null && _config.AudioDevice.Length > 0 && !_micAsked && StateBool("micLive") == false) { _micAsked = true; _ = _link.Do(Proto.Cmd.Set + "&k=micLive&v=true"); }
         if (host == null) _micAsked = false;
 
         // trocou a cena no OBS: se existe um preset com o mesmo nome, aplica
@@ -246,7 +247,7 @@ internal sealed class TrayContext : ApplicationContext
             if (scene != null && host != null && _config.ScenePresets)
             {
                 var preset = PresetNames().FirstOrDefault(p => string.Equals(p.Trim(), scene.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (preset != null) _ = _link.Do("preset_load&name=" + Uri.EscapeDataString(preset));
+                if (preset != null) _ = _link.Do(Proto.Cmd.PresetLoad + "&name=" + Uri.EscapeDataString(preset));
             }
         }
     }
@@ -290,6 +291,33 @@ internal sealed class TrayContext : ApplicationContext
         _sound.DropDownItems.Add(new ToolStripMenuItem(cable
             ? L.T("Escolha o cabo virtual (CABLE Input): a outra ponta vira o microfone")
             : L.T("Para virar microfone no Meet/Teams, instale um cabo de áudio virtual (ex.: VB-CABLE)")) { Enabled = false });
+    }
+
+    /// <summary>
+    /// Junta num texto o que ajuda a entender um problema (versao, Windows, estado, o fim do registro do aplicativo e
+    /// o diagnostico do telefone) e poe na area de transferencia.
+    /// </summary>
+    private async Task CopyDiagnostics()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Afinc Cam para Windows " + (System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?"));
+        sb.AppendLine("Windows: " + Environment.OSVersion.Version + " | idioma: " + (L.En ? "en" : "pt"));
+        sb.AppendLine("Estado: " + _status.Text);
+        sb.AppendLine("Camera: " + (_camera.Active ? "criada" : "nao criada") + (_camera.Error != null ? " (" + _camera.Error + ")" : "") + " | formatos: " + _feeder.FormatMask + " | em uso: " + _feeder.InUse);
+        sb.AppendLine("Ligacao: " + (_link.Host ?? "sem telefone") + " " + _link.Mode + (_link.Secure ? " cifrado" : "") + " | adb: " + _link.HasAdb + " | USB: " + _link.UsbSeen);
+        sb.AppendLine();
+        sb.AppendLine("Registro do aplicativo (fim):");
+        try
+        {
+            var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AfincCam", "afinccam.log");
+            foreach (var line in File.ReadLines(log).TakeLast(40)) sb.AppendLine("  " + line);
+        }
+        catch { sb.AppendLine("  (sem registro)"); }
+        sb.AppendLine();
+        sb.AppendLine("Telefone:");
+        sb.AppendLine(await _link.Diag() ?? "  (sem resposta do telefone)");
+        try { Clipboard.SetText(sb.ToString()); MessageBox.Show(L.T("Diagnóstico copiado. Cole onde for enviar."), "Afinc Cam"); }
+        catch (Exception e) { MessageBox.Show(L.T("Não consegui copiar: ") + e.Message, "Afinc Cam"); }
     }
 
     private void ShowHotkeys()
@@ -436,7 +464,7 @@ internal sealed class PanelForm : Form
                         if (c.GetString() == "screen") ScreenRequested?.Invoke(m.GetProperty("on").GetBoolean());
                         else if (c.GetString() == "pair") PairRequested?.Invoke(m.GetProperty("pin").GetString() ?? "");
                     }
-                    catch { }
+                    catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); }
                 };
                 _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _shown != null) { _shown = null; _web.NavigateToString(Offline); } };
                 _ready = true;
@@ -458,7 +486,7 @@ internal sealed class PanelForm : Form
     /// <summary>O telefone recusou o codigo.</summary>
     public void PairFailed(bool locked)
     {
-        try { if (_ready && _shown == PairKey) _ = _web.CoreWebView2.ExecuteScriptAsync($"pairFailed({(locked ? "true" : "false")})"); } catch { }
+        try { if (_ready && _shown == PairKey) _ = _web.CoreWebView2.ExecuteScriptAsync($"pairFailed({(locked ? "true" : "false")})"); } catch (Exception err) { Tools.Log("Program: " + err.GetType().Name + ": " + err.Message); }
     }
 
     private void Apply()

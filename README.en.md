@@ -139,6 +139,9 @@ rotates.
 - Pressing and holding the screen opens a menu to turn the camera on or off, lock focus, turn the screen off and
   set the automatic standby.
 - Touch lock and monitor-off for long sessions.
+- Diagnostics: "Copy diagnostics" in the press-and-hold menu, in the panel and in the Windows tray menu gathers the
+  device, the version, what the camera offers, the settings and the latest events into one text. That is what to
+  send when something does not work on your phone. The text carries no pairing code, keys or file names.
 - Portuguese (the default) and English. Switch with the PT-BR / EN button at the top of the panel or in the
   press-and-hold menu on the phone; the choice is remembered. The Windows application has the same option in the
   tray menu (**Idioma → EN**).
@@ -258,6 +261,7 @@ To measure on your equipment: `node tools/cam.mjs watch 10`.
 ## For developers
 
 ```
+protocol.json             ports, message types and command names (the reference for every side)
 app/                      Android app (Kotlin, Camera2, OpenGL, MediaCodec)
   src/main/assets/        pages served by the phone: OBS receiver, panel and pairing
 windows/AfincCam.App/     Windows application (panel, decoder, link to the phone and to OBS)
@@ -287,22 +291,33 @@ option turned on in the developer options.
 Requirements: .NET 10 SDK, Inno Setup 6, `adb` (Android platform-tools) and the APK already built.
 
 ```
-windows\montar-instalador.cmd -Versao 1.5.0     # produces windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.6.0     # produces windows\dist\AfincCam-Setup.exe
 ```
 
 The driver runs inside the Windows camera service and has to be registered as administrator; that is why the normal
 way to test is to install the Setup you built.
+
+### Tests
+
+```
+tools\test.ps1                   # runs everything: the app tests (Gradle) and the page and protocol tests (Node)
+```
+
+They cover the logic that does not depend on the phone: translation, origin checks on requests, commands by URL,
+the network channel cipher, the Windows camera image scaling and the protocol. Ports, message types and command
+names live in [protocol.json](protocol.json); a test checks that the phone, the Windows application, the pages and
+the scripts agree with it. Camera, encoding and interface are still tested by hand.
 
 ### Tools (`tools/`)
 
 | File | What for |
 |---|---|
 | `build.ps1`, `build-deploy.ps1`, `setup-toolchain.ps1` | build and environment on Windows |
+| `test.ps1`, `test/` | automated tests |
 | `cam.mjs` | `state`, `watch [s]`, `set <key> <value>` from the command line |
 | `cam-helper.mjs` | for OBS-only use: keeps the USB tunnel, the app and the OBS source up |
 | `obs-setup.mjs` | creates the source in OBS; `--substituir "Name"` takes the place of another source |
 | `dev-serve.mjs` | serves the pages locally, to edit without rebuilding |
-| `wincam.cmd`, `wincam/` | old path, through the OBS virtual camera; replaced by Afinc Cam for Windows |
 
 Environment variables for the scripts: `AFINCCAM_SOURCE` (name of the source in OBS), `AFINCCAM_OBS`,
 `AFINCCAM_PORT`.

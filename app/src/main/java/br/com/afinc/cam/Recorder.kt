@@ -47,6 +47,7 @@ class Recorder(private val ctx: Context, private val mic: Mic) {
     @Volatile var bytes = 0L
     @Volatile var withAudio = false
     @Volatile var lastError = ""
+        set(v) { if (v.isNotEmpty() && v != field) Diag.i("gravacao: $v"); field = v }
     /** Trecho extra do nome do arquivo (cena e tomada), definido antes de gravar. */
     @Volatile var label = ""
 
@@ -176,7 +177,7 @@ class Recorder(private val ctx: Context, private val mic: Mic) {
         if (u != null) try {
             if (keep) ctx.contentResolver.update(u, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             else ctx.contentResolver.delete(u, null, null)
-        } catch (_: Exception) {}
+        } catch (err: Exception) { Diag.e(err) }
         started = false
     }
 }
@@ -241,7 +242,7 @@ class Mic(private val ctx: Context) {
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             rec = AudioRecord(MediaRecorder.AudioSource.CAMCORDER, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 8192))
-            device?.let { try { rec.preferredDevice = it } catch (_: Exception) {} }
+            device?.let { try { rec.preferredDevice = it } catch (err: Exception) { Diag.e(err) } }
             restart = false
             rec.startRecording()
             val buf = ByteArray(BLOCK)

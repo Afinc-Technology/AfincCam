@@ -49,7 +49,7 @@ object Luts {
     fun load(ctx: Context, name: String): ByteArray? = when (name) {
         "", "none" -> null
         REC709 -> builtinRec709()
-        else -> try { File(dir(ctx), "${clean(name)}.lut").takeIf { it.isFile }?.readBytes() } catch (_: Exception) { null }
+        else -> try { File(dir(ctx), "${clean(name)}.lut").takeIf { it.isFile }?.readBytes() } catch (err: Exception) { Diag.e(err); null }
     }
 
     /** Le um arquivo .cube (LUT 3D de ate 65 pontos). */

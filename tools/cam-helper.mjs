@@ -8,7 +8,6 @@
 //      node cam-helper.mjs --once     (uma passada, para diagnostico)
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 // Ajustaveis por variavel de ambiente: AFINCCAM_SOURCE (nome da fonte no OBS), AFINCCAM_OBS, AFINCCAM_PORT.
 const PORT = +(process.env.AFINCCAM_PORT || 8080);
@@ -73,29 +72,9 @@ function obsResize(width, height) {
   });
 }
 
-// Camera do Windows: so enquanto o telefone esta no USB com a camera no ar. Desligar: AFINCCAM_WINCAM=0.
-const WINCAM = fileURLToPath(new URL('./wincam/bin/Release/net10.0-windows/afinccam-wincam.exe', import.meta.url));
-const WINCAM_ON = process.env.AFINCCAM_WINCAM !== '0' && process.platform === 'win32';
-let wincam = null, downCount = 0, warnedExe = false;
-// Aplicativo proprio (windowsinstalar.cmd): tem driver proprio e se vira sozinho; aqui so garantimos que esta de pe.
+// Se o Afinc Cam para Windows esta instalado, garante que ele esta de pe (ele cuida da camera do Windows).
 const APP = (process.env.ProgramFiles || 'C:/Program Files') + '/AfincCam/app/AfincCam.exe';
-const NATIVE = WINCAM_ON && existsSync(APP);
-if (NATIVE && !ONCE) { try { spawn(APP, ['--tray'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); log('Afinc Cam para Windows na bandeja'); } catch (e) { log('nao abri o Afinc Cam para Windows:', e.message); } }
-function wincamStart() {
-  if (wincam || !WINCAM_ON || NATIVE) return;
-  if (!existsSync(WINCAM)) { if (!warnedExe) { warnedExe = true; log('camera do Windows: rode tools\wincam.cmd uma vez para compilar'); } return; }
-  wincam = spawn(WINCAM, ['127.0.0.1:' + PORT], { windowsHide: true, stdio: 'ignore' });
-  wincam.on('exit', () => { wincam = null; });
-  wincam.on('error', () => { wincam = null; });
-  log('camera do Windows ligada (OBS Virtual Camera)');
-}
-function wincamStop() {
-  if (!wincam) return;
-  try { wincam.kill(); } catch {}
-  wincam = null;
-  log('camera do Windows solta');
-}
-process.on('exit', () => { try { wincam?.kill(); } catch {} });
+if (process.platform === 'win32' && existsSync(APP) && !ONCE) { try { spawn(APP, ['--tray'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); log('Afinc Cam para Windows na bandeja'); } catch (e) { log('nao abri o Afinc Cam para Windows:', e.message); } }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
 
 let wasUp = false, lastStart = 0, noRx = 0, dims = '';
@@ -126,8 +105,7 @@ async function pass() {
   }
   // camera do Windows: liga com o telefone plugado e a camera no ar; solta depois de ~6 s sem telefone
   if (!ONCE) {
-    if (dev && up) { downCount = 0; wincamStart(); }
-    else if (++downCount >= 3) wincamStop();
+
   }
   wasUp = up;
   return { dev, up, st };
