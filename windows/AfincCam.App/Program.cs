@@ -65,19 +65,20 @@ internal static class Autostart
 internal sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _tray;
-    private readonly ToolStripMenuItem _status = new("procurando o telefone…") { Enabled = false };
-    private readonly ToolStripMenuItem _auto = new("Iniciar com o Windows") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _addObs = new("Adicionar a câmera ao OBS");
-    private readonly ToolStripMenuItem _apk = new("Instalar o app no telefone (USB)");
-    private readonly ToolStripMenuItem _scrOff = new("Apagar a tela do telefone (USB)");
-    private readonly ToolStripMenuItem _scrOn = new("Acender a tela do telefone (USB)");
-    private readonly ToolStripMenuItem _sound = new("Som do telefone no Windows");
-    private readonly ToolStripMenuItem _scenePresets = new("Preset com o nome da cena do OBS") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _hotkeysOn = new("Atalhos de teclado") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _wifi = new("Conectar também por Wi-Fi") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _formats = new("Formatos da câmera do Windows");
+    private readonly ToolStripMenuItem _status = new(L.T("procurando o telefone…")) { Enabled = false };
+    private readonly ToolStripMenuItem _auto = new(L.T("Iniciar com o Windows")) { CheckOnClick = true };
+    private readonly ToolStripMenuItem _addObs = new(L.T("Adicionar a câmera ao OBS"));
+    private readonly ToolStripMenuItem _apk = new(L.T("Instalar o app no telefone (USB)"));
+    private readonly ToolStripMenuItem _scrOff = new(L.T("Apagar a tela do telefone (USB)"));
+    private readonly ToolStripMenuItem _scrOn = new(L.T("Acender a tela do telefone (USB)"));
+    private readonly ToolStripMenuItem _sound = new(L.T("Som do telefone no Windows"));
+    private readonly ToolStripMenuItem _scenePresets = new(L.T("Preset com o nome da cena do OBS")) { CheckOnClick = true };
+    private readonly ToolStripMenuItem _hotkeysOn = new(L.T("Atalhos de teclado")) { CheckOnClick = true };
+    private readonly ToolStripMenuItem _wifi = new(L.T("Conectar também por Wi-Fi")) { CheckOnClick = true };
+    private readonly ToolStripMenuItem _formats = new(L.T("Formatos da câmera do Windows"));
+    private readonly ToolStripMenuItem _lang = new(L.T("Idioma"));
     private readonly ToolStripMenuItem _f1080 = new("1920×1080") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _fPortrait = new("Em pé: 576×1024 e 1152×2048") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _fPortrait = new(L.T("Em pé: 576×1024 e 1152×2048")) { CheckOnClick = true };
     private long _fpsLogAt;
     private readonly Config _config = Config.Load();
     private readonly Hotkeys _hotkeys = new();
@@ -104,7 +105,7 @@ internal sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add(_status);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Abrir painel", null, (_, _) => ShowPanel());
+        menu.Items.Add(L.T("Abrir painel"), null, (_, _) => ShowPanel());
         menu.Items.Add(_scrOff);
         menu.Items.Add(_scrOn);
         menu.Items.Add(_wifi);
@@ -113,17 +114,18 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_sound);
         menu.Items.Add(_scenePresets);
         menu.Items.Add(_hotkeysOn);
-        menu.Items.Add("Ver os atalhos…", null, (_, _) => ShowHotkeys());
+        menu.Items.Add(L.T("Ver os atalhos…"), null, (_, _) => ShowHotkeys());
         menu.Items.Add(_apk);
         menu.Items.Add(_auto);
+        menu.Items.Add(_lang);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Sair", null, (_, _) => Quit());
+        menu.Items.Add(L.T("Sair"), null, (_, _) => Quit());
         try { _auto.Checked = Autostart.Enabled; } catch { }
         _auto.CheckedChanged += (_, _) => { try { Autostart.Enabled = _auto.Checked; } catch { } };
         _addObs.Click += async (_, _) =>
         {
             var host = _link.Host;
-            MessageBox.Show(host == null ? "Conecte o telefone primeiro." : await _obs.AddSource(host), "Afinc Cam");
+            MessageBox.Show(host == null ? L.T("Conecte o telefone primeiro.") : await _obs.AddSource(host), "Afinc Cam");
         };
         _apk.Click += async (_, _) => await InstallApk();
         _scrOff.Click += async (_, _) => await _link.Screen(false);
@@ -137,7 +139,7 @@ internal sealed class TrayContext : ApplicationContext
         _wifi.CheckedChanged += (_, _) => { _config.Wifi = _wifi.Checked; _config.Save(); _link.WifiEnabled = _wifi.Checked; };
         // Formatos da camera: 1280x720 sempre. Os em pe so se marcados: muitos programas escolhem sozinhos o maior
         // formato que a camera oferece, e acabariam numa imagem em pe com faixas pretas sem ninguem ter pedido.
-        _formats.DropDownItems.Add(new ToolStripMenuItem("1280×720 (sempre)") { Checked = true, Enabled = false });
+        _formats.DropDownItems.Add(new ToolStripMenuItem(L.T("1280×720 (sempre)")) { Checked = true, Enabled = false });
         _formats.DropDownItems.Add(_f1080); _formats.DropDownItems.Add(_fPortrait);
         _f1080.Checked = _config.Camera1080; _fPortrait.Checked = _config.CameraPortrait;
         void ApplyFormats(bool restart)
@@ -148,6 +150,19 @@ internal sealed class TrayContext : ApplicationContext
         ApplyFormats(false);
         _f1080.CheckedChanged += (_, _) => { _config.Camera1080 = _f1080.Checked; _config.Save(); ApplyFormats(true); };
         _fPortrait.CheckedChanged += (_, _) => { _config.CameraPortrait = _fPortrait.Checked; _config.Save(); ApplyFormats(true); };
+        // idioma: guarda a escolha e reabre o aplicativo, que le o idioma ao iniciar
+        foreach (var (code, name) in new[] { ("pt", "PT-BR"), ("en", "EN") })
+        {
+            var it = new ToolStripMenuItem(name) { Checked = L.En == (code == "en") };
+            it.Click += (_, _) =>
+            {
+                if (L.En == (code == "en")) return;
+                _config.Lang = code; _config.Save();
+                _tray.Visible = false;
+                Application.Restart(); Environment.Exit(0);
+            };
+            _lang.DropDownItems.Add(it);
+        }
         _scenePresets.Checked = _config.ScenePresets;
         _scenePresets.CheckedChanged += (_, _) => { _config.ScenePresets = _scenePresets.Checked; _config.Save(); };
         _hotkeysOn.Checked = _config.HotkeysOn;
@@ -160,7 +175,7 @@ internal sealed class TrayContext : ApplicationContext
         _tray = new NotifyIcon { Icon = _icon, Text = "Afinc Cam", Visible = true, ContextMenuStrip = menu };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
 
-        try { _feeder.Start(); } catch (Exception e) { _status.Text = "porta 8093 ocupada: " + e.Message; }
+        try { _feeder.Start(); } catch (Exception e) { _status.Text = L.T("porta 8093 ocupada: ") + e.Message; }
         _link.Start();
 
         // outra copia do aplicativo foi aberta: mostra o painel desta
@@ -190,10 +205,10 @@ internal sealed class TrayContext : ApplicationContext
         }
         else if (!pairing) _pairNotified = false;
 
-        string text = pairing ? "telefone na rede: digite o código no painel" : host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : _config.Wifi ? "procurando o telefone…" : "conecte o telefone pelo cabo USB")
-            : !_camera.Active ? (_camera.Error ?? "câmera parada")
-            : _decoder.Error != null ? "erro: " + _decoder.Error
-            : (_feeder.InUse ? $"em uso {AfincCam.Source.Shared.FormatW[_feeder.Format]}×{AfincCam.Source.Shared.FormatH[_feeder.Format]} {_feeder.RealFps} fps" : "câmera pronta") + " · " + _link.Mode + (_link.Secure ? " cifrado" : "");
+        string text = pairing ? L.T("telefone na rede: digite o código no painel") : host == null ? (_link.UsbSeen ? L.T("telefone no USB: abra o Afinc Cam nele") : _config.Wifi ? L.T("procurando o telefone…") : L.T("conecte o telefone pelo cabo USB"))
+            : !_camera.Active ? (_camera.Error ?? L.T("câmera parada"))
+            : _decoder.Error != null ? L.T("erro: ") + _decoder.Error
+            : (_feeder.InUse ? L.T("em uso") + $" {AfincCam.Source.Shared.FormatW[_feeder.Format]}×{AfincCam.Source.Shared.FormatH[_feeder.Format]} {_feeder.RealFps} fps" : L.T("câmera pronta")) + " · " + _link.Mode + (_link.Secure ? L.T(" cifrado") : "");
         // anota de tempos em tempos como a camera esta rendendo, para dar para conferir depois
         if (host != null && _feeder.InUse && Environment.TickCount64 - _fpsLogAt > 15000)
         {
@@ -260,22 +275,22 @@ internal sealed class TrayContext : ApplicationContext
             it.Click += (_, _) => { _config.AudioDevice = id; _config.Save(); _micAsked = false; };
             _sound.DropDownItems.Add(it);
         }
-        Add("", "Desligado");
+        Add("", L.T("Desligado"));
         var devices = PhoneAudio.Devices();
         foreach (var (id, name) in devices) Add(id, name);
         _sound.DropDownItems.Add(new ToolStripSeparator());
         bool cable = devices.Any(d => d.name.Contains("CABLE", StringComparison.OrdinalIgnoreCase) || d.name.Contains("VoiceMeeter", StringComparison.OrdinalIgnoreCase));
         _sound.DropDownItems.Add(new ToolStripMenuItem(cable
-            ? "Escolha o cabo virtual (CABLE Input): a outra ponta vira o microfone"
-            : "Para virar microfone no Meet/Teams, instale um cabo de áudio virtual (ex.: VB-CABLE)") { Enabled = false });
+            ? L.T("Escolha o cabo virtual (CABLE Input): a outra ponta vira o microfone")
+            : L.T("Para virar microfone no Meet/Teams, instale um cabo de áudio virtual (ex.: VB-CABLE)")) { Enabled = false });
     }
 
     private void ShowHotkeys()
     {
-        var lines = _config.Hotkeys.Select(k => $"{k.Key}   →   {Config.Describe(k.Value)}" + (_hotkeys.Failed.Contains(k.Key) ? "   (em uso por outro programa)" : ""));
-        MessageBox.Show((_config.HotkeysOn ? "" : "Os atalhos estão desligados no menu.\n\n") + string.Join("\n", lines) +
-            "\n\nPara trocar, edite o arquivo abaixo e reabra o Afinc Cam:\n" + Config.FilePath +
-            "\n\nBotões externos (Stream Deck etc.) podem chamar o mesmo comando por endereço, por exemplo:\nhttp://127.0.0.1:8080/do?t=rec_toggle", "Afinc Cam — atalhos");
+        var lines = _config.Hotkeys.Select(k => $"{k.Key}   →   {Config.Describe(k.Value)}" + (_hotkeys.Failed.Contains(k.Key) ? L.T("   (em uso por outro programa)") : ""));
+        MessageBox.Show((_config.HotkeysOn ? "" : L.T("Os atalhos estão desligados no menu.\n\n")) + string.Join("\n", lines) +
+            L.T("\n\nPara trocar, edite o arquivo abaixo e reabra o Afinc Cam:\n") + Config.FilePath +
+            L.T("\n\nBotões externos (Stream Deck etc.) podem chamar o mesmo comando por endereço, por exemplo:\nhttp://127.0.0.1:8080/do?t=rec_toggle"), L.T("Afinc Cam — atalhos"));
     }
 
     private async Task InstallApk()
@@ -284,9 +299,9 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             var r = await _link.InstallApk(ApkPath);
-            MessageBox.Show(r.Contains("Success") ? "App instalado no telefone." :
-                "Não foi possível instalar pelo cabo.\n\n" + r + "\n\nO telefone precisa estar com a depuração USB ligada (e, em Xiaomi, \"Instalar via USB\"). " +
-                "Outra forma: copie o arquivo AfincCam.apk para o telefone e abra-o lá.", "Afinc Cam");
+            MessageBox.Show(r.Contains("Success") ? L.T("App instalado no telefone.") :
+                L.T("Não foi possível instalar pelo cabo.\n\n") + r + L.T("\n\nO telefone precisa estar com a depuração USB ligada (e, em Xiaomi, \"Instalar via USB\"). ") +
+                L.T("Outra forma: copie o arquivo AfincCam.apk para o telefone e abra-o lá."), "Afinc Cam");
         }
         finally { _apk.Enabled = true; }
     }
@@ -322,12 +337,40 @@ internal sealed class TrayContext : ApplicationContext
 /// <summary>O painel de controle: a mesma pagina que o telefone serve para o dock do OBS, em janela propria.</summary>
 internal sealed class PanelForm : Form
 {
-    private const string Offline = """
+    private static string Offline => L.En ? OfflineEn : OfflinePt;
+    private static string PairPage => L.En ? PairPageEn : PairPagePt;
+    private const string OfflineEn = """
+        <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#9A9AA1;font:15px 'Segoe UI',sans-serif;text-align:center">
+        <div style="max-width:320px;line-height:1.5"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
+        Open <b style="color:#fff">Afinc Cam</b> on the phone.<br><br>
+        <span style="font-size:13px">By <b>USB</b>: turn on USB debugging on the phone and connect the cable.<br>
+        By <b>Wi-Fi</b> (optional): turn it on under CONNECTION on the phone and check<br>"Also connect over Wi-Fi" on the tray icon.</span></div></body></html>
+        """;
+    private const string PairPageEn = """
+        <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#A9A9B0;font:14px/1.5 'Segoe UI',sans-serif">
+        <main style="width:300px"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
+        Phone found on the network.<br>Type the 6-digit code shown on its screen.
+        <form id="f"><input id="p" inputmode="numeric" maxlength="6" autocomplete="off" autofocus style="width:100%;box-sizing:border-box;margin:14px 0 10px;padding:11px 12px;
+          background:transparent;color:#fff;border:1px solid #36363C;border-radius:5px;font:500 24px Consolas,monospace;letter-spacing:.3em;text-align:center;outline:none">
+        <button style="width:100%;padding:10px;background:#F2F2F3;color:#0B0B0C;border:0;border-radius:5px;font:600 13px 'Segoe UI',sans-serif;cursor:pointer">Connect</button></form>
+        <div id="m" style="min-height:20px;margin-top:10px;font-size:12px;color:#D8443A"></div>
+        <div style="margin-top:14px;font-size:12px;color:#6C6C74">Over the USB cable no code is needed.</div></main>
+        <script>
+        const m = document.getElementById('m');
+        document.getElementById('f').addEventListener('submit', e => { e.preventDefault();
+          const pin = document.getElementById('p').value.replace(/\D/g, '');
+          if (pin.length !== 6) { m.textContent = 'It has 6 digits.'; return; }
+          m.style.color = '#A9A9B0'; m.textContent = 'Connecting…';
+          chrome.webview.postMessage({cmd: 'pair', pin}); });
+        function pairFailed(locked) { m.style.color = '#D8443A'; m.textContent = locked ? 'Too many attempts. Wait a minute.' : 'Wrong code.'; }
+        </script></body></html>
+        """;
+    private const string OfflinePt = """
         <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#9A9AA1;font:15px 'Segoe UI',sans-serif;text-align:center">
         <div style="max-width:320px;line-height:1.5"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
         Abra o <b style="color:#fff">Afinc Cam</b> no telefone.<br><br>
         <span style="font-size:13px">Por <b>USB</b>: ligue a depuração USB no telefone e conecte o cabo.<br>
-        Por <b>Wi-Fi</b> (opcional): ligue em CONEXÃO no telefone e marque<br>"Conectar também por Wi-Fi" no ícone da bandeja.</span></div></body></html>
+        Por <b>Wi-Fi</b> (opcional): ligue em CONEXÃO no telefone e marque<br>L.T("Conectar também por Wi-Fi") no ícone da bandeja.</span></div></body></html>
         """;
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     /// <summary>O painel pediu para apagar (false) ou acender (true) a tela do telefone.</summary>
@@ -335,7 +378,7 @@ internal sealed class PanelForm : Form
     /// <summary>O usuario digitou o codigo de pareamento.</summary>
     public event Action<string>? PairRequested;
     private const string PairKey = "#parear";
-    private const string PairPage = """
+    private const string PairPagePt = """
         <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#A9A9B0;font:14px/1.5 'Segoe UI',sans-serif">
         <main style="width:300px"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
         Telefone encontrado na rede.<br>Digite o código de 6 dígitos que aparece na tela dele.
@@ -392,7 +435,7 @@ internal sealed class PanelForm : Form
                 _ready = true;
                 Apply();
             }
-            catch (Exception e) { MessageBox.Show(this, "O painel precisa do WebView2 Runtime (já vem no Windows 11).\n\n" + e.Message, "Afinc Cam"); }
+            catch (Exception e) { MessageBox.Show(this, L.T("O painel precisa do WebView2 Runtime (já vem no Windows 11).\n\n") + e.Message, "Afinc Cam"); }
         };
         // fechar a janela so esconde o painel; o aplicativo continua na bandeja cuidando da camera
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };

@@ -1,3 +1,5 @@
+<p align="right"><b>PT-BR</b> · <a href="README.en.md">EN</a></p>
+
 <p align="center"><img src="docs/img/logo.png" width="112" alt="Logo do Afinc Cam"></p>
 
 # Afinc Cam
@@ -131,6 +133,8 @@ o app no telefone, recarrega a fonte quando a câmera volta e ajusta o tamanho d
 - Segurar o dedo na tela abre um menu para ligar ou desligar a câmera, travar o foco, apagar a tela e ajustar a
   espera automática.
 - Trava de toque e monitor desligado para sessões longas.
+- Português (padrão) e inglês. Troca-se pelo botão PT-BR / EN no topo do painel ou pelo menu de segurar no
+  telefone, e a escolha fica guardada. O aplicativo do Windows tem a mesma opção no menu da bandeja.
 - Espera automática: sem ninguém vendo a imagem, gravando ou mexendo por um tempo (10 minutos por padrão), a câmera
   se desliga para poupar bateria e volta sozinha. Uma fonte do OBS fora de cena conta como "ninguém vendo".
 
@@ -271,7 +275,7 @@ ligada nas opções do desenvolvedor.
 Requisitos: .NET 10 SDK, Inno Setup 6, o `adb` (Android platform-tools) e o APK já compilado.
 
 ```
-windows\montar-instalador.cmd -Versao 1.4.3     # gera windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.5.0     # gera windows\dist\AfincCam-Setup.exe
 ```
 
 O driver roda dentro do serviço de câmeras do Windows e precisa ser registrado como administrador; por isso o

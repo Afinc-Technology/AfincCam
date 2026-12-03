@@ -383,9 +383,9 @@ public sealed class PhoneLink : IDisposable
     /// <summary>Instala (ou atualiza) o app no telefone pelo cabo. Devolve a mensagem do adb.</summary>
     public async Task<string> InstallApk(string apk)
     {
-        if (_adb == null) return "adb não encontrado";
+        if (_adb == null) return L.T("adb não encontrado");
         var o = await Tools.Run(_adb, 120000, "install", "-r", apk);
-        return string.IsNullOrWhiteSpace(o) ? "sem resposta do telefone (o cabo está conectado e a depuração USB ligada?)" : o.Trim();
+        return string.IsNullOrWhiteSpace(o) ? L.T("sem resposta do telefone (o cabo está conectado e a depuração USB ligada?)") : o.Trim();
     }
 
     public void Dispose() { _stop.Cancel(); StopRelay(); }

@@ -46,12 +46,13 @@ class CamService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        L.set(getSharedPreferences("afinccam", Context.MODE_PRIVATE).getString("lang", "pt") ?: "pt")
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("cam", "Afinc Cam", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "cam")
-            .setContentTitle("Afinc Cam ativo")
-            .setContentText("Transmitindo na porta $PORT")
+            .setContentTitle(L.t("Afinc Cam ativo"))
+            .setContentText(L.t("Transmitindo na porta $PORT"))
             .setSmallIcon(R.drawable.ic_stat_cam)
             .setContentIntent(pi).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 30) {
@@ -139,6 +140,9 @@ class CamService : Service() {
         if (!on) { server.dropRemote(); secure.dropAll() }
     }
     fun setNet(on: Boolean) = main.post { applyNet(on); prefs.edit().putBoolean("net", on).apply(); broadcastState() }
+
+    // ---- idioma da interface (do app e, por tabela, das paginas do painel): pt (padrao) ou en; fica guardado
+    fun setLang(lang: String) = main.post { L.set(lang); prefs.edit().putString("lang", L.code()).apply(); broadcastState() }
 
     // ---- espera automatica: sem ninguem vendo, gravando ou mexendo por um tempo, a camera se desliga para poupar
     // bateria; volta sozinha quando alguem passa a ver a imagem ou toca na tela
@@ -286,7 +290,7 @@ class CamService : Service() {
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
         put("camOn", engine.enabled); put("standby", screenStandby)
-        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers()); put("net", netOn); put("test", engine.testPattern)
+        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers()); put("net", netOn); put("test", engine.testPattern); put("lang", L.code())
         put("temp", batteryTemp().toDouble()); put("thermal", thermal())
         registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
             val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
@@ -361,6 +365,7 @@ class CamService : Service() {
         when (j.optString("t")) {
             "auto_off" -> setAutoOff(j.optInt("min", 10))
             "net" -> setNet(j.optBoolean("on", false))
+            "lang" -> setLang(j.optString("v", "pt"))
             "test" -> main.post { engine.testPattern = j.optBoolean("on", false); broadcastState() }
             "rec_toggle" -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
             "cam_toggle" -> main.post { setCam(!engine.enabled) }

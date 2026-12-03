@@ -33,8 +33,23 @@ UninstallDisplayName=Afinc Cam
 UninstallDisplayIcon={app}\app\AfincCam.exe
 CloseApplications=no
 
+ShowLanguageDialog=no
+
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[CustomMessages]
+en.RegCam=Registering the Afinc Cam camera...
+pt.RegCam=Registrando a câmera Afinc Cam...
+en.OpenApp=Open Afinc Cam
+pt.OpenApp=Abrir o Afinc Cam
+en.DotNetGet=Downloading .NET 10 (required by Afinc Cam)...
+pt.DotNetGet=Baixando o .NET 10 (necessário para o Afinc Cam)...
+en.DotNetInstallFail=Could not install .NET 10. Install the ".NET Desktop Runtime 10 (x64)" and run this installer again.
+pt.DotNetInstallFail=Não foi possível instalar o .NET 10. Instale o ".NET Desktop Runtime 10 (x64)" e rode este instalador de novo.
+en.DotNetDownloadFail=Could not download .NET 10 (no internet?). Install the ".NET Desktop Runtime 10 (x64)" and run this installer again.
+pt.DotNetDownloadFail=Não foi possível baixar o .NET 10 (sem internet?). Instale o ".NET Desktop Runtime 10 (x64)" e rode este instalador de novo.
 
 [Files]
 Source: "{#Stage}\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion
@@ -48,8 +63,8 @@ Name: "{autoprograms}\Afinc Cam"; Filename: "{app}\app\AfincCam.exe"
 Type: files; Name: "{userstartup}\Afinc Cam Helper.lnk"
 
 [Run]
-Filename: "{sys}\regsvr32.exe"; Parameters: "/s ""{app}\driver\AfincCam.Source.comhost.dll"""; StatusMsg: "Registrando a câmera Afinc Cam..."; Flags: runhidden
-Filename: "{app}\app\AfincCam.exe"; Parameters: "--autostart"; Description: "Abrir o Afinc Cam"; Flags: nowait postinstall runasoriginaluser skipifsilent
+Filename: "{sys}\regsvr32.exe"; Parameters: "/s ""{app}\driver\AfincCam.Source.comhost.dll"""; StatusMsg: "{cm:RegCam}"; Flags: runhidden
+Filename: "{app}\app\AfincCam.exe"; Parameters: "--autostart"; Description: "{cm:OpenApp}"; Flags: nowait postinstall runasoriginaluser skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im AfincCam.exe"; Flags: runhidden; RunOnceId: "fechar"
@@ -92,13 +107,13 @@ begin
   if not HasDotNet10() then
   begin
     try
-      WizardForm.PreparingLabel.Caption := 'Baixando o .NET 10 (necessário para o Afinc Cam)...';
+      WizardForm.PreparingLabel.Caption := CustomMessage('DotNetGet');
       DownloadTemporaryFile(DotNetUrl, 'dotnet-desktop.exe', '', nil);
       if (not Exec(ExpandConstant('{tmp}\dotnet-desktop.exe'), '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, code))
          or ((code <> 0) and (code <> 3010) and (code <> 1638)) then
-        Result := 'Não foi possível instalar o .NET 10. Instale o ".NET Desktop Runtime 10 (x64)" e rode este instalador de novo.';
+        Result := CustomMessage('DotNetInstallFail');
     except
-      Result := 'Não foi possível baixar o .NET 10 (sem internet?). Instale o ".NET Desktop Runtime 10 (x64)" e rode este instalador de novo.';
+      Result := CustomMessage('DotNetDownloadFail');
     end;
   end;
 end;

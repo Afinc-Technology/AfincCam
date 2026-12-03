@@ -61,6 +61,10 @@ function drawWaiting(g, w, h, t, msg) {
   g.letterSpacing = '0px';
 }
 let camOn = true, waitShown = false;
+// idioma da animacao: o guardado no app do telefone (portugues por padrao)
+let wEn = false;
+const W_EN = {'AGUARDANDO O TELEFONE': 'WAITING FOR THE PHONE', 'AGUARDANDO A IMAGEM': 'WAITING FOR THE IMAGE', 'CÂMERA EM ESPERA': 'CAMERA ON STANDBY'};
+const wtr = s => wEn ? W_EN[s] || s : s;
 function waitLoop() {
   requestAnimationFrame(waitLoop);
   const t = performance.now(), idle = t - lastFrameAt > 1500;
@@ -69,7 +73,7 @@ function waitLoop() {
   // no tamanho do ultimo video, para a fonte nao mudar de proporcao no OBS
   const w = lastFrameAt ? (cw || cv.width) : 1280, h = lastFrameAt ? (ch || cv.height) : 720;
   if (wv.width !== w || wv.height !== h) { wv.width = w; wv.height = h; }
-  drawWaiting(wg, w, h, t, !ws || ws.readyState !== 1 ? 'AGUARDANDO O TELEFONE' : camOn ? 'AGUARDANDO A IMAGEM' : 'CÂMERA EM ESPERA');
+  drawWaiting(wg, w, h, t, wtr(!ws || ws.readyState !== 1 ? 'AGUARDANDO O TELEFONE' : camOn ? 'AGUARDANDO A IMAGEM' : 'CÂMERA EM ESPERA'));
 }
 if (Q.get('wait') !== '0') requestAnimationFrame(waitLoop);
 
@@ -210,6 +214,7 @@ function onText(s) {
     const l = j.t === 'state' ? j.live : j;
     if (l && typeof l.rot === 'number') { rot = l.rot; mirror = !!l.mirror; }
     if (l && typeof l.camOn === 'boolean') camOn = l.camOn;
+    if (l && l.lang) wEn = l.lang === 'en';
   }
 }
 

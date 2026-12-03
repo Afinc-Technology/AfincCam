@@ -14,6 +14,8 @@
 body{margin:0;background:var(--ink);color:var(--t1);font:13px/1.4 var(--body);padding:0 14px 24px;font-variant-numeric:tabular-nums}
 header{display:flex;align-items:baseline;justify-content:space-between;padding:14px 0 11px}
 .logo{font:700 19px var(--display);letter-spacing:-.4px}.logo i{color:var(--blue);font-style:normal}.logo small{display:inline;font:500 12px var(--body);color:var(--t3);margin:0 0 0 5px}
+header .right{display:flex;align-items:center;gap:12px}
+#langSeg button{padding:3px 7px;font:500 10px var(--mono);letter-spacing:.06em}
 #conn{font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t3);display:flex;align-items:center;gap:6px}
 #conn b{width:6px;height:6px;border-radius:50%;background:var(--red)}#conn.on b{background:var(--green)}#conn.on{color:var(--t2)}
 
@@ -71,8 +73,148 @@ input[type=file]{flex:1;min-width:0;color:var(--t3);font:400 11px var(--body)}
 small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5px}
 .mono{font-family:var(--mono)}
 #monBox{border-radius:4px!important}
-</style></head><body>
-<header><div class="logo">afinc<i>.</i><small>cam</small></div><div id="conn"><b></b><span>offline</span></div></header>
+</style>
+<script>
+// Idioma do painel. Os textos da pagina sao escritos em portugues; em ingles, cada texto que entra na tela e
+// trocado pela traducao (tabela para frases inteiras, regras para as que tem um pedaco variavel). O que nao
+// estiver na tabela fica como esta, entao nomes dados pelo usuario (presets, LUTs, arquivos) nao mudam.
+// O padrao e portugues; o idioma escolhido fica guardado no telefone e o painel o acompanha. ?lang=pt ou ?lang=en
+// na URL forca.
+const EN = {
+  'offline': 'offline', 'no ar': 'on air', 'parada': 'stopped', 'conectando…': 'connecting…',
+  'Câmera': 'Camera', 'Tela': 'Screen', 'ligada': 'on', 'desligada': 'off',
+  'Saída': 'Output', 'Obtur.': 'Shutter', 'Atraso': 'Delay', 'Telefone': 'Phone', 'sem OBS': 'no OBS',
+  'Câmera desligada.': 'Camera off.', 'Telefone desconectado. Reconectando…': 'Phone disconnected. Reconnecting…',
+  'Espera automática': 'Auto standby', 'Nunca': 'Never', 'Idioma': 'Language', 'Automático': 'Automatic',
+  'Prévia': 'Preview', 'Vídeo transmitido': 'Transmitted video', 'Tela do telefone': 'Phone screen', 'Desligada': 'Off',
+  'abra o Afinc Cam no telefone': 'open Afinc Cam on the phone',
+  'Lente': 'Lens', 'Rotação automática': 'Auto rotate', 'Ajuste': 'Adjust', 'Estabilização': 'Stabilization',
+  'Espelhar': 'Mirror', 'Principal': 'Main', 'Frontal': 'Front', 'Externa': 'External',
+  'nenhuma câmera encontrada': 'no camera found',
+  'Gravação no telefone': 'Recording on the phone', '● Gravar': '● Record', 'Foto': 'Photo',
+  'Áudio do telefone': 'Phone audio', 'Qualidade': 'Quality', 'A mesma da transmissão': 'Same as the stream',
+  'Pré-gravar': 'Pre-record', 'Desligado': 'Off', 'Claquete': 'Slate', 'cena': 'scene', 'tomada': 'take',
+  'Salva em Movies/AfincCam.': 'Saves to Movies/AfincCam.',
+  'Exposição': 'Exposure', 'Manual': 'Manual', 'Travar': 'Lock', 'Compensação': 'Compensation', 'Obturador': 'Shutter',
+  'Cor': 'Color', 'Branco': 'White balance', 'Incandescente': 'Incandescent', 'Fluorescente': 'Fluorescent',
+  'Luz do dia': 'Daylight', 'Nublado': 'Cloudy', 'Temperatura': 'Temperature', 'Matiz': 'Tint',
+  'Branco pelo cartão': 'White balance from card', 'Medindo o cartão…': 'Measuring the card…',
+  'Brilho': 'Brightness', 'Contraste': 'Contrast', 'Saturação': 'Saturation', 'Nitidez': 'Sharpness',
+  'Imagem': 'Image', 'Perfil': 'Profile', 'Sem LUT': 'No LUT', 'Rec.709 (desfaz o Flat)': 'Rec.709 (undoes Flat)',
+  'Importar': 'Import', 'LUT na saída (OBS e gravação)': 'LUT on output (OBS and recording)',
+  'Desligada, a LUT aparece só no monitor do telefone.': 'When off, the LUT shows only on the phone monitor.',
+  'Ruído': 'Noise', 'Sem redução': 'No reduction', 'Rápida': 'Fast', 'Alta qualidade': 'High quality', 'Sem realce': 'No sharpening',
+  'Fundo': 'Background', 'Desfocar fundo': 'Blur background', 'Intensidade': 'Intensity',
+  'Foco': 'Focus', 'Seguir o rosto': 'Follow face', 'Distância': 'Distance',
+  'Transmissão': 'Stream', 'Resolução': 'Resolution', 'Quadros/s': 'Frames/s',
+  'Microfone do telefone no OBS': 'Phone microphone in OBS', 'Aceitar conexão por Wi-Fi': 'Accept Wi-Fi connections',
+  'Padrão de teste (quadriculado)': 'Test pattern (checkerboard)',
+  'Áudio': 'Audio', 'Microfone': 'Microphone', 'Ganho': 'Gain', 'Fone com fio': 'Wired headset',
+  'Gravações': 'Recordings', 'Atualizar lista': 'Refresh list', 'lendo…': 'reading…',
+  'nenhuma gravação ainda': 'no recordings yet', 'não consegui ler a lista': 'could not read the list',
+  'gravando': 'recording', 'Baixar': 'Download', 'Apagar': 'Delete', 'Apagar mesmo?': 'Really delete?',
+  'Salvar': 'Save', 'Nenhum preset salvo.': 'No presets saved.', 'nome do preset': 'preset name',
+  'Não é uma LUT 3D .cube válida (até 65 pontos).': 'Not a valid 3D .cube LUT (up to 65 points).',
+  'O telefone recusou a LUT.': 'The phone refused the LUT.',
+  // dicas (title)
+  'A tela do telefone, com os controles; clicar e arrastar aqui controla o telefone': 'The phone screen, with the controls; clicking and dragging here controls the phone',
+  'O vídeo que está sendo transmitido, sem os controles': 'The video being transmitted, without the controls',
+  'Apaga a tela do telefone; a câmera continua': 'Turns the phone screen off; the camera keeps going',
+  'Solta a câmera do telefone; o app continua aberto para religar daqui': 'Releases the phone camera; the app stays open so you can turn it back on from here',
+  'Com cena maior que zero, cena e tomada entram no nome do arquivo e a tomada avança a cada gravação': 'With scene above zero, scene and take go into the file name and the take advances on each recording',
+  'Corta um pouco a imagem e pode somar atraso; em tripé, deixe desligada': 'Crops the image a little and can add delay; on a tripod, leave it off',
+  'Desligado, o telefone só conecta pelo cabo USB e não responde na rede': 'When off, the phone only connects by USB cable and does not answer on the network',
+  'Excluir esta LUT': 'Delete this LUT',
+  'Feita pela câmera, antes do ajuste de nitidez da seção Cor': 'Done by the camera, before the sharpness setting in the Color section',
+  'Feita pela câmera; em Alta pode somar atraso': 'Done by the camera; High can add delay',
+  'Grava um quadro a cada intervalo, sem som': 'Records one frame per interval, without sound',
+  'Guarda os últimos segundos antes de você apertar gravar. Só quando a gravação é o mesmo vídeo da transmissão': 'Keeps the last seconds before you press record. Only when the recording is the same video as the stream',
+  'Ponha um cartão cinza ou branco no centro da imagem e clique': 'Put a gray or white card in the center of the image and click',
+  'Salva o quadro atual em Pictures/AfincCam': 'Saves the current frame to Pictures/AfincCam',
+  'Sem ninguém vendo a imagem, gravando ou mexendo por esse tempo, a câmera se desliga para poupar bateria. Volta sozinha quando alguém passa a ver ou toca no telefone': 'With nobody watching the image, recording or touching anything for this long, the camera turns off to save battery. It comes back by itself when someone starts watching or touches the phone',
+  'Troca a imagem da câmera por um quadriculado, na tela do telefone, na transmissão e na gravação. Para montar a cena ou mostrar os controles sem expor o que a câmera vê. Desliga sozinho ao reabrir o app': 'Replaces the camera image with a checkerboard, on the phone screen, the stream and the recording. To set up a scene or show the controls without exposing what the camera sees. Turns itself off when the app is reopened',
+  'O idioma do app do telefone e deste painel': 'The language of the phone app and of this panel',
+  // erros vindos do telefone
+  'nenhuma camera disponivel': 'no camera available', 'camera desconectada': 'camera disconnected',
+  'sessao da camera recusada': 'camera session refused', 'sem acesso ao armazenamento': 'no access to storage',
+  'arquivo nao abriu': 'could not open the file'
+};
+const RULES = [
+  [/^a cada ([\d,]+) s$/, m => 'every ' + m[1].replace(',', '.') + ' s'],
+  [/^(\d+) arquivo\(s\) · (.+)$/, m => m[1] + ' file(s) · ' + m[2]],
+  [/^■ Parar  (.+)$/, m => '■ Stop  ' + m[1]],
+  [/^(.+) · com áudio$/, m => m[1] + ' · with audio'],
+  [/^(.+) · sem áudio$/, m => m[1] + ' · without audio'],
+  [/^(?:Última: (.+?)\. |Salva em Movies\/AfincCam\. )?Grava em (\S+) (\S+) a (\d+) Mb\/s( \(o mesmo vídeo da transmissão\))?\.$/,
+    m => (m[1] ? 'Last: ' + m[1] + '. ' : 'Saves to Movies/AfincCam. ') + 'Records in ' + m[2] + ' ' + m[3] + ' at ' + m[4] + ' Mb/s' + (m[5] ? ' (the same video as the stream)' : '') + '.'],
+  [/^Última: (.+)\.$/, m => 'Last: ' + m[1] + '.'],
+  [/^Telefone: (.+)$/, m => 'Phone: ' + m[1]],
+  [/^Telefone( \(.+\))$/, m => 'Phone' + m[1]],
+  [/^Enviando (.+)…$/, m => 'Sending ' + m[1] + '…'],
+  [/^LUT "(.*)" importada e selecionada\.$/, m => 'LUT "' + m[1] + '" imported and selected.'],
+  [/^Excluir a LUT "(.*)"\?$/, m => 'Delete the LUT "' + m[1] + '"?'],
+  [/^(Principal|Frontal|Externa) (\d+)$/, m => EN[m[1]] + ' ' + m[2]],
+  [/^Traseira (\d+)$/, m => 'Rear ' + m[1]],
+  [/^gravacao nao iniciou: (.*)$/, m => 'recording did not start: ' + m[1]],
+  [/^falha ao abrir: (.*)$/, m => 'failed to open: ' + m[1]]
+];
+const QLANG = new URLSearchParams(location.search).get('lang');
+let LANG = QLANG === 'en' || QLANG === 'pt' ? QLANG : 'pt';        // portugues ate o telefone informar o idioma guardado
+function tr(s) {
+  if (LANG !== 'en' || typeof s !== 'string') return s;
+  const core = s.trim(); if (!core) return s;
+  let o = EN[core];
+  if (o === undefined) for (const [re, f] of RULES) { const m = core.match(re); if (m) { o = f(m); break; } }
+  return o === undefined ? s : s.replace(core, () => o);
+}
+// cada texto na tela guarda o original em portugues, para dar para trocar de idioma sem recarregar
+const SEEN = new WeakMap(), ATTRS = ['title', 'placeholder', 'alt'];
+function trText(n) {
+  const cur = n.nodeValue; let r = SEEN.get(n);
+  if (!r || (cur !== r.shown && cur !== r.pt)) r = {pt: cur, shown: cur};     // a pagina escreveu um texto novo aqui
+  const want = tr(r.pt); r.shown = want; SEEN.set(n, r);
+  if (cur !== want) n.nodeValue = want;
+}
+function trAttrs(el) {
+  let r = SEEN.get(el) || {};
+  for (const a of ATTRS) {
+    if (!el.hasAttribute(a)) continue;
+    const cur = el.getAttribute(a); let x = r[a];
+    if (!x || (cur !== x.shown && cur !== x.pt)) x = {pt: cur, shown: cur};
+    const want = tr(x.pt); x.shown = want; r[a] = x;
+    if (cur !== want) el.setAttribute(a, want);
+  }
+  SEEN.set(el, r);
+}
+function trTree(root) {
+  if (root.nodeType === 3) { trText(root); return; }
+  if (root.nodeType !== 1 || root.tagName === 'SCRIPT' || root.tagName === 'STYLE') return;
+  trAttrs(root);
+  root.querySelectorAll('[title],[placeholder],[alt]').forEach(trAttrs);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => n.parentNode && /^(SCRIPT|STYLE)$/.test(n.parentNode.tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
+  for (let n = w.nextNode(); n; n = w.nextNode()) trText(n);
+}
+function setLang(code) {
+  if (QLANG === 'en' || QLANG === 'pt') code = QLANG;
+  if (code !== 'en' && code !== 'pt') return;
+  if (code === LANG && document.documentElement.lang === code) return;
+  LANG = code; document.documentElement.lang = code;
+  if (document.body) trTree(document.body);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.documentElement.lang = LANG;
+  trTree(document.body);
+  new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === 'characterData') trText(m.target);
+      else if (m.type === 'attributes') trAttrs(m.target);
+      else m.addedNodes.forEach(trTree);
+    }
+  }).observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS});
+});
+</script>
+</head><body>
+<header><div class="logo">afinc<i>.</i><small>cam</small></div><div class="right"><div class="seg" id="langSeg" title="O idioma do app do telefone e deste painel"><button data-v="pt">PT-BR</button><button data-v="en">EN</button></div><div id="conn"><b></b><span>offline</span></div></div></header>
 <div id="live"><div class="msg">conectando…</div></div>
 <div class="power"><button id="camBtn" title="Solta a câmera do telefone; o app continua aberto para religar daqui">Câmera<em>ligada</em></button><button id="scrBtn" title="Apaga a tela do telefone; a câmera continua">Tela<em>ligada</em></button></div>
 
@@ -217,6 +359,9 @@ $('micSource').addEventListener('change', () => set('micSource', $('micSource').
 $('autoOff').addEventListener('change', () => send({t: 'auto_off', min: +$('autoOff').value}));
 $('net').addEventListener('change', () => send({t: 'net', on: $('net').checked}));
 $('test').addEventListener('change', () => send({t: 'test', on: $('test').checked}));
+const markLang = () => $('langSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === LANG));
+$('langSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; send({t: 'lang', v: b.dataset.v}); setLang(b.dataset.v); markLang(); });
+markLang();
 
 // Gravacoes e fotos guardadas no telefone: baixar para o computador ou apagar.
 const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
@@ -246,7 +391,7 @@ $('photoBtn').addEventListener('click', () => send({t: 'photo'}));
 $('wbCard').addEventListener('click', () => send({t: 'wb_card'}));
 ['scene', 'take'].forEach(k => $(k).addEventListener('change', () => set(k, parseInt($(k).value, 10) || 0)));
 ['profile','lut','recCodec'].forEach(k => $(k).addEventListener('change', () => set(k, $(k).value)));
-$('lutDel').addEventListener('click', () => { const n = $('lut').value; if (n !== 'none' && n !== 'rec709' && confirm('Excluir a LUT "' + n + '"?')) send({t: 'lut_del', name: n}); });
+$('lutDel').addEventListener('click', () => { const n = $('lut').value; if (n !== 'none' && n !== 'rec709' && confirm(tr('Excluir a LUT "' + n + '"?'))) send({t: 'lut_del', name: n}); });
 // .cube -> [N][RGB de 8 bits], em base64, mandado em pedacos (o telefone aceita mensagens de ate 1 MB)
 function parseCube(text) {
   let n = 0; const vals = [];
@@ -355,6 +500,8 @@ function renderLive(l) {
   if (window.pvShape) window.pvShape(l.w, l.h);
   if (typeof l.net === 'boolean') $('net').checked = l.net;
   if (typeof l.test === 'boolean') $('test').checked = l.test;
+  if (l.lang) setLang(l.lang);
+  markLang();
   if (document.activeElement !== $('autoOff') && typeof l.autoOff === 'number') $('autoOff').value = String(l.autoOff);
   LIVE = l || {};
   $('conn').classList.toggle('on', !!l.running); $('conn').lastElementChild.textContent = l.running ? 'no ar' : 'parada';

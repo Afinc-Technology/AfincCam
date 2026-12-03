@@ -141,7 +141,7 @@ public sealed class WebDecoder : IDisposable
             if (!_ready) return;
             SendFormat();
             if (!_feeder.Wanted || !_feeder.Stale) return;
-            try { _web.CoreWebView2.PostWebMessageAsJson("{\"cmd\":\"wait\",\"msg\":\"" + (PhoneThere ? "CÂMERA EM ESPERA" : "AGUARDANDO O TELEFONE") + "\"}"); } catch { }
+            try { _web.CoreWebView2.PostWebMessageAsJson("{\"cmd\":\"wait\",\"msg\":\"" + (PhoneThere ? L.T("CÂMERA EM ESPERA") : L.T("AGUARDANDO O TELEFONE")) + "\"}"); } catch { }
         };
         _wait.Start();
         _form.Show();
@@ -171,7 +171,7 @@ public sealed class WebDecoder : IDisposable
             };
             core.NavigationCompleted += (_, e) =>
             {
-                if (!e.IsSuccess) { Error = "o decodificador não carregou"; return; }
+                if (!e.IsSuccess) { Error = L.T("o decodificador não carregou"); return; }
                 _buffer?.Dispose();
                 _buffer = env.CreateSharedBuffer((ulong)(2 * Shared.MaxFrameBytes));
                 _sentFmt = -1;

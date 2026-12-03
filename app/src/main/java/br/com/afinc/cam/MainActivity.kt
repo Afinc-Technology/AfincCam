@@ -170,14 +170,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     private fun svc(): CamService? = CamService.instance
     private fun engine(): CamEngine? = svc()?.engineOrNull()
-    private fun label(t: String, size: Float, color: Int, bold: Boolean = false, mono: Boolean = false) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color); maxLines = 1; includeFontPadding = false
+    private var langShown = L.en
+    private fun label(t: String, size: Float, color: Int, bold: Boolean = false, mono: Boolean = false, raw: Boolean = false) = TextView(this).apply {
+        text = if (raw) t else L.t(t); textSize = size; setTextColor(color); maxLines = 1; includeFontPadding = false
         typeface = if (mono) Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
         else Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // o idioma precisa estar definido antes de montar a tela (o servico pode ainda nao ter subido)
+        L.set(getSharedPreferences("afinccam", Context.MODE_PRIVATE).getString("lang", "pt") ?: "pt")
+        langShown = L.en
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         window.attributes = window.attributes.apply {
@@ -311,7 +315,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     // ------------------------------------------------------------------ pecas de interface
 
     /** Valor pronto (ISO 400, 1/60, Sol 5600 K...). Selecionado fica azul; "trava" ligada fica ambar. */
-    private fun preset(text: String, on: Boolean, color: Int = blue, click: () -> Unit) = label(text, 14f, Color.WHITE, bold = on).apply {
+    private fun preset(text: String, on: Boolean, color: Int = blue, raw: Boolean = false, click: () -> Unit) = label(text, 14f, Color.WHITE, bold = on, raw = raw).apply {
         gravity = Gravity.CENTER
         setPadding(dpi(14), dpi(9), dpi(14), dpi(9)); background = round(if (on) color else Color.argb(150, 44, 44, 48), 6f)
         setOnClickListener { click() }
@@ -512,7 +516,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                         }
                     }
                 }
-                chip(label("  toque: foca o ponto · toque longo: foca e trava · dois toques: automático", 11f, gray))
+                chip(label("  toque: foca o ponto · toque longo: menu · dois toques: automático", 11f, gray))
             }
             "look" -> {
                 // perfil de imagem (vale para OBS e gravacao) e LUT (no monitor; na saida so se pedirem)
@@ -589,7 +593,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 for (n in sv.presetNames()) {
                     val del = { confirm("Excluir o preset \"$n\"?") { sv.deletePreset(n); later(250) } }
                     // nome (aplica) + X (exclui), colados como um botao so
-                    chip(preset(n, false) { sv.loadPreset(n); Toast.makeText(this, "Preset \"$n\" aplicado", Toast.LENGTH_SHORT).show(); later(700) }.apply {
+                    chip(preset(n, false, raw = true) { sv.loadPreset(n); Toast.makeText(this, L.t("Preset \"$n\" aplicado"), Toast.LENGTH_SHORT).show(); later(700) }.apply {
                         setOnLongClickListener { del(); true }
                         (layoutParams as LinearLayout.LayoutParams).rightMargin = dpi(1)
                     })
@@ -607,7 +611,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         }
         strip.visibility = if (presetRow.childCount == 0) View.GONE else View.VISIBLE
         wheelActs = acts; wheelLive = live; wheelApplied = cur
-        wheel.set(labels, cur)
+        wheel.set(labels.map { L.t(it) }, cur)
         wheel.visibility = if (labels.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -665,6 +669,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
             sv.setAutoOff(steps[(steps.indexOf(cur).coerceAtLeast(0) + 1) % steps.size])
             h.postDelayed({ holdMenu(lockFocus) }, 150)
         }
+        item(if (L.en) "LANGUAGE: EN  (PT-BR)" else "IDIOMA: PT-BR  (EN)", false) {
+            sv.setLang(if (L.en) "pt" else "en")
+            h.postDelayed({ if (L.en != langShown) { langShown = L.en; recreate() } else holdMenu(lockFocus) }, 200)
+        }
         item("FECHAR", false) { }
         scrim.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         rootView.addView(scrim, FrameLayout.LayoutParams(-1, -1))
@@ -678,7 +686,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         var n = 1
         while ("Preset $n" in have) n++
         sv.savePreset("Preset $n")
-        Toast.makeText(this, "Salvo como \"Preset $n\"", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L.t("Salvo como \"Preset $n\""), Toast.LENGTH_SHORT).show()
         later(300)
     }
 
@@ -688,7 +696,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     private fun pickLut() {
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 77)
-        } catch (_: Exception) { Toast.makeText(this, "Nenhum seletor de arquivos disponível", Toast.LENGTH_SHORT).show() }
+        } catch (_: Exception) { Toast.makeText(this, L.t("Nenhum seletor de arquivos disponível"), Toast.LENGTH_SHORT).show() }
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -707,7 +715,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 } ?: ""
                 svc()?.importCube(name, text)?.let { msg = "LUT \"$it\" importada" }
             } catch (_: Exception) {}
-            h.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); goImmersive(); later(500) }
+            h.post { Toast.makeText(this, L.t(msg), Toast.LENGTH_LONG).show(); goImmersive(); later(500) }
         }.start()
     }
 
@@ -719,10 +727,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
 
     /** Valores da faixa de leituras. Automatico mostra o que o sensor esta fazendo, com "A". */
     private fun updateHud() {
+        if (L.en != langShown) { langShown = L.en; h.post { recreate() }; return }
         val sv = svc() ?: return
         camOffView.visibility = if (sv.camOn()) View.GONE else View.VISIBLE
         val offText = if (sv.autoSlept) "câmera em espera (ninguém estava usando)\n\ntoque na tela para ligar" else "câmera desligada\n\nsegure na tela para ligar"
-        if (camOffView.text.toString() != offText) camOffView.text = offText
+        if (camOffView.text.toString() != L.t(offText)) camOffView.text = L.t(offText)
         val s = sv.snapshot(); val caps = sv.capsJson()
         val man = s.optBoolean("aeManual"); val fps = s.optInt("fps", 30)
         val us = if (man) s.optLong("shutterUs") else sv.liveExpUs()
@@ -744,7 +753,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
         val aeL = s.optBoolean("aeLock"); val wbL = s.optBoolean("awbLock")
         for (k in hudKeys) {
             val v = hudValues[k] ?: continue
-            v.text = txt[k]
+            v.text = L.t(txt[k] ?: "")
             afLocked = s.optBoolean("afLock") && !s.optBoolean("afManual")
             val locked = (aeL && (k == "iso" || k == "shutter" || k == "ev")) || (wbL && k == "wb") || (afLocked && k == "focus")
             val noisy = k == "iso" && caps.optInt("isoAnalogMax", 0).let { a -> a > 0 && (if (man) s.optInt("iso") else sv.liveIso()) > a }
@@ -858,7 +867,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     }
 
     private val photoDone: (String?) -> Unit = { name ->
-        Toast.makeText(this, if (name != null) "Foto salva em Pictures/AfincCam" else "Não foi possível salvar a foto", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, L.t(if (name != null) "Foto salva em Pictures/AfincCam" else "Não foi possível salvar a foto"), Toast.LENGTH_SHORT).show()
     }
 
     // ---- teclas de volume: gravar num toque, ou zoom/foco continuos enquanto a tecla fica apertada
@@ -990,7 +999,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 battery.setTextColor(if (!bt.startsWith("⚡") && (bt.trimEnd('%').toIntOrNull() ?: 100) <= 15) red else Color.WHITE)
                 if (sv != null) {
                     val hot = sv.thermal() >= 2 || sv.batteryTemp() >= 43f
-                    storage.text = storageText(sv.bitrateKbps()) + " · %.0f°".format(sv.batteryTemp()) + (if (hot) " QUENTE" else "")
+                    storage.text = L.t(storageText(sv.bitrateKbps()) + " · %.0f°".format(sv.batteryTemp()) + (if (hot) " QUENTE" else ""))
                     storage.setTextColor(if (hot) red else gray)
                 }
             }
@@ -1005,7 +1014,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 sv.engineOrNull()?.let { buildLensButtons(sv, it) }
                 sv.snapshot().let { if ("${it.optBoolean("stab")}${it.optBoolean("micLive")}" != toolSig) buildTools() }
                 val asked = sv.pairAsked()
-                if (asked) pairView.text = "CÓDIGO PARA CONECTAR   " + sv.pairPin().chunked(3).joinToString(" ")
+                if (asked) pairView.text = L.t("CÓDIGO PARA CONECTAR   " + sv.pairPin().chunked(3).joinToString(" "))
                 pairView.visibility = if (asked) View.VISIBLE else View.GONE
                 if (!wheel.busy()) { updateHud(); if (param != null) buildStrip() }
                 overlay.invalidate()
@@ -1325,7 +1334,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 val hs = minOf(img.width(), img.height()) * 0.1f
                 frame(c, RectF(img.centerX() - hs, img.centerY() - hs, img.centerX() + hs, img.centerY() + hs), amber, dp(2f))
                 p.style = Paint.Style.FILL; p.color = amber; p.textSize = dp(12f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
-                c.drawText("cartão cinza ou branco aqui", img.centerX(), img.centerY() + hs + dp(18f), p)
+                c.drawText(L.t("cartão cinza ou branco aqui"), img.centerX(), img.centerY() + hs + dp(18f), p)
                 postInvalidateDelayed(200)
             }
             // waveform e vectorscope, no canto inferior direito (a esquerda da roleta, se ela estiver aberta)
@@ -1367,7 +1376,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 p.style = Paint.Style.FILL; p.textSize = dp(12f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
                 val tw = dp(64f); val ty = (if (strip.visibility == View.VISIBLE) strip.bottom.toFloat() else img.top) + dp(64f)
                 c.drawRoundRect(width / 2f - tw / 2, ty - dp(16f), width / 2f + tw / 2, ty + dp(6f), dp(4f), dp(4f), p)
-                p.color = Color.WHITE; c.drawText("NO AR", width / 2f, ty, p)
+                p.color = Color.WHITE; c.drawText(L.t("NO AR"), width / 2f, ty, p)
             }
             // gravando: moldura vermelha em volta da tela inteira
             if (recording) { p.style = Paint.Style.STROKE; p.strokeWidth = dp(4f); p.color = red; c.drawRect(dp(2f), dp(2f), width - dp(2f), height - dp(2f), p) }

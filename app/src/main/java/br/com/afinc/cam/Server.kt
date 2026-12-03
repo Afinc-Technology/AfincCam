@@ -264,7 +264,7 @@ class Server(
             if (path == "/hello") {
                 if (!allowed) auth.askedAt = System.currentTimeMillis()
                 send(sock, 200, "application/json; charset=utf-8",
-                    ("{\"app\":\"Afinc Cam\",\"id\":\"" + auth.deviceId + "\",\"paired\":" + allowed + ",\"sec\":" + Secure.PORT + "}").toByteArray())
+                    ("{\"app\":\"Afinc Cam\",\"id\":\"" + auth.deviceId + "\",\"paired\":" + allowed + ",\"sec\":" + Secure.PORT + ",\"lang\":\"" + L.code() + "\"}").toByteArray())
                 return
             }
             if (path == "/pair") {

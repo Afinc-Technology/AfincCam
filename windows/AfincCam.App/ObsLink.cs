@@ -149,11 +149,11 @@ public sealed class ObsLink
         {
             using var s = new Session();
             if (!await s.Open())
-                return "Não consegui falar com o OBS.\n\nAbra o OBS e, em Ferramentas → Configurações do servidor WebSocket, ligue o servidor na porta 4455 sem autenticação.";
+                return L.T("Não consegui falar com o OBS.\n\nAbra o OBS e, em Ferramentas → Configurações do servidor WebSocket, ligue o servidor na porta 4455 sem autenticação.");
             if (await s.Request("GetInputSettings", new JsonObject { ["inputName"] = Source }) != null)
-                return "A fonte \"Afinc Cam\" já existe no OBS.";
+                return L.T("A fonte \"Afinc Cam\" já existe no OBS.");
             var scene = (await s.Request("GetCurrentProgramScene"))?["currentProgramSceneName"]?.GetValue<string>();
-            if (scene == null) return "O OBS não informou a cena atual.";
+            if (scene == null) return L.T("O OBS não informou a cena atual.");
             var settings = new JsonObject
             {
                 ["is_local_file"] = false, ["url"] = $"http://{host}/receiver", ["width"] = 1280, ["height"] = 720,
@@ -162,9 +162,9 @@ public sealed class ObsLink
             var ok = await s.Request("CreateInput", new JsonObject { ["sceneName"] = scene, ["inputName"] = Source, ["inputKind"] = "browser_source", ["inputSettings"] = settings });
             _applied = "";
             return ok != null
-                ? $"Fonte \"Afinc Cam\" criada na cena \"{scene}\".\n\nPara os controles dentro do OBS: Docks → Docks de navegador personalizados → http://{host}/dock"
-                : "O OBS recusou criar a fonte.";
+                ? string.Format(L.T("Fonte \"Afinc Cam\" criada na cena \"{0}\".\n\nPara os controles dentro do OBS: Docks → Docks de navegador personalizados → http://{1}/dock"), scene, host)
+                : L.T("O OBS recusou criar a fonte.");
         }
-        catch (Exception e) { return "Erro ao falar com o OBS: " + e.Message; }
+        catch (Exception e) { return L.T("Erro ao falar com o OBS: ") + e.Message; }
     }
 }

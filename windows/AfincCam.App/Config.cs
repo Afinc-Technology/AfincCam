@@ -11,6 +11,8 @@ public sealed class Config
     /// <summary>Ao trocar de cena no OBS, aplica o preset que tiver o mesmo nome da cena.</summary>
     public bool ScenePresets { get; set; } = true;
     public bool HotkeysOn { get; set; } = true;
+    /// <summary>Idioma do aplicativo: "pt" (padrao) ou "en".</summary>
+    public string Lang { get; set; } = "pt";
     /// <summary>A camera do Windows tambem oferece 1920x1080.</summary>
     public bool Camera1080 { get; set; } = true;
     /// <summary>A camera do Windows tambem oferece os formatos em pe (576x1024 e 1152x2048).</summary>
@@ -51,10 +53,10 @@ public sealed class Config
     /// <summary>Nome do comando para mostrar na lista de atalhos.</summary>
     public static string Describe(string cmd) => cmd switch
     {
-        "rec_toggle" => "gravar / parar",
-        "cam_toggle" => "ligar / desligar a câmera",
-        "lens_next" => "próxima lente",
-        "photo" => "foto",
+        "rec_toggle" => L.T("gravar / parar"),
+        "cam_toggle" => L.T("ligar / desligar a câmera"),
+        "lens_next" => L.T("próxima lente"),
+        "photo" => L.T("foto"),
         _ when cmd.StartsWith("preset_index&n=") => "preset " + cmd[15..],
         _ => cmd
     };
