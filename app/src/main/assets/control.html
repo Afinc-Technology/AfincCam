@@ -95,13 +95,20 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
 </section>
 
 <section><h2>Gravação no telefone</h2>
-  <div class="row"><button id="recBtn" class="primary wide">● Gravar</button></div>
+  <div class="row"><button id="recBtn" class="primary wide">● Gravar</button><button id="photoBtn" title="Salva o quadro atual em Pictures/AfincCam">Foto</button></div>
   <div class="row"><label class="chk" id="recAudio_w"><input type="checkbox" id="recAudio">Áudio do telefone</label></div>
   <div class="row"><label>Qualidade</label><select id="recSize"></select></div>
   <div class="row" id="recCodec_r"><label>Codec</label><select id="recCodec"><option value="h264">H.264</option><option value="h265">H.265</option></select></div>
   <div class="row"><label>Bitrate</label><select id="recBitrate">
     <option value="0">Automático</option><option value="10000">10 Mb/s</option><option value="20000">20 Mb/s</option><option value="35000">35 Mb/s</option>
     <option value="50000">50 Mb/s</option><option value="80000">80 Mb/s</option><option value="100000">100 Mb/s</option></select></div>
+  <div class="row"><label title="Guarda os últimos segundos antes de você apertar gravar. Só quando a gravação é o mesmo vídeo da transmissão">Pré-gravar</label><select id="preRoll">
+    <option value="0">Desligado</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option></select></div>
+  <div class="row"><label title="Grava um quadro a cada intervalo, sem som">Timelapse</label><select id="lapse">
+    <option value="0">Desligado</option><option value="0.5">a cada 0,5 s</option><option value="1">a cada 1 s</option><option value="2">a cada 2 s</option><option value="5">a cada 5 s</option><option value="10">a cada 10 s</option></select></div>
+  <div class="row"><label title="Com cena maior que zero, cena e tomada entram no nome do arquivo e a tomada avança a cada gravação">Claquete</label>
+    <label style="flex:none;color:var(--t3)">cena</label><input type="text" id="scene" inputmode="numeric" style="flex:0 0 52px;text-align:center">
+    <label style="flex:none;color:var(--t3)">tomada</label><input type="text" id="take" inputmode="numeric" style="flex:0 0 52px;text-align:center"></div>
   <small id="recInfo">Salva em Movies/AfincCam.</small>
 </section>
 
@@ -118,6 +125,7 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
     <option value="auto">Automático</option><option value="daylight">Luz do dia</option><option value="cloudy">Nublado</option>
     <option value="fluorescent">Fluorescente</option><option value="incandescent">Incandescente</option><option value="manual">Manual</option></select>
     <label class="chk"><input type="checkbox" id="awbLock">Travar</label></div>
+  <div class="row"><button id="wbCard" class="wide" title="Ponha um cartão cinza ou branco no centro da imagem e clique">Branco pelo cartão</button></div>
   <div class="row" id="wbT_r"><label>Temperatura</label><input type="range" id="wbKelvin" min="2500" max="9000" step="50"><output id="wbKelvin_o"></output></div>
   <div class="row" id="wbI_r"><label>Matiz</label><input type="range" id="wbTint" min="-1" max="1" step="0.02"><output id="wbTint_o"></output></div>
   <div class="row"><label>Brilho</label><input type="range" id="brightness" min="-1" max="1" step="0.02"><output id="brightness_o"></output></div>
@@ -129,6 +137,8 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
 <section><h2>Imagem</h2>
   <div class="row"><label>Perfil</label><select id="profile"><option value="normal">Normal</option><option value="flat">Flat</option></select></div>
   <div class="row"><label>LUT</label><select id="lut"></select><button id="lutDel" title="Excluir esta LUT">×</button></div>
+  <div class="row"><label title="Feita pela câmera; em Alta pode somar atraso">Ruído</label><select id="nr"><option value="off">Sem redução</option><option value="fast">Rápida</option><option value="hq">Alta qualidade</option></select></div>
+  <div class="row"><label title="Feita pela câmera, antes do ajuste de nitidez da seção Cor">Nitidez</label><select id="edge"><option value="off">Sem realce</option><option value="fast">Rápida</option><option value="hq">Alta qualidade</option></select></div>
   <div class="row"><label class="chk"><input type="checkbox" id="lutOut">LUT na saída (OBS e gravação)</label></div>
   <div class="row"><label>Importar</label><input type="file" id="lutFile" accept=".cube"></div>
   <small id="lutMsg">Desligada, a LUT aparece só no monitor do telefone.</small>
@@ -140,7 +150,8 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
 </section>
 
 <section><h2>Foco</h2>
-  <div class="row"><label class="chk"><input type="checkbox" id="afManual">Manual</label></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="afManual">Manual</label>
+    <label class="chk" id="faceAf_w"><input type="checkbox" id="faceAf">Seguir o rosto</label></div>
   <div class="row" id="fo_r"><label>Distância</label><input type="range" id="focus" min="0" max="1" step="0.01"><output id="focus_o"></output></div>
 </section>
 
@@ -149,6 +160,11 @@ small{display:block;color:var(--t3);font-size:11px;line-height:1.45;margin-top:5
   <div class="row"><label>Quadros/s</label><select id="fps"></select></div>
   <div class="row"><label>Bitrate</label><input type="range" id="bitrate" min="1000" max="30000" step="500"><output id="bitrate_o"></output></div>
   <div class="row"><label class="chk"><input type="checkbox" id="micLive">Microfone do telefone no OBS</label></div>
+</section>
+
+<section><h2>Áudio</h2>
+  <div class="row"><label>Microfone</label><select id="micSource"></select></div>
+  <div class="row"><label>Ganho</label><input type="range" id="micGain" min="-12" max="24" step="1"><output id="micGain_o"></output></div>
 </section>
 
 <section><h2>Presets</h2>
@@ -163,11 +179,12 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const send = o => { try { ws && ws.readyState === 1 && ws.send(JSON.stringify(o)); } catch (e) {} };
 const set = (k, v) => send({t: 'set', k, v});
-const RANGES = ['zoom','ev','iso','shutterUs','wbKelvin','wbTint','brightness','contrast','saturation','sharpen','blurAmount','focus','bitrate'];
-const CHECKS = ['autoRotate','mirror','torch','aeManual','aeLock','awbLock','blur','afManual','recAudio','stab','micLive','lutOut'];
+const RANGES = ['zoom','ev','iso','shutterUs','wbKelvin','wbTint','brightness','contrast','saturation','sharpen','blurAmount','focus','bitrate','micGain'];
+const CHECKS = ['autoRotate','mirror','torch','aeManual','aeLock','awbLock','blur','afManual','recAudio','stab','micLive','lutOut','faceAf'];
 const fmt = {
   zoom: v => (+v).toFixed(2) + '×', wbKelvin: v => v + ' K', ev: v => (v > 0 ? '+' : '') + v, iso: v => v,
   shutterUs: v => '1/' + Math.round(1e6 / v), bitrate: v => (v / 1000).toFixed(1) + ' Mb',
+  micGain: v => (v > 0 ? '+' : '') + v + ' dB',
   focus: v => (+v).toFixed(2), blurAmount: v => Math.round(v * 100) + '%', sharpen: v => Math.round(v * 100) + '%'
 };
 const show = (k, v) => { const o = $(k + '_o'); if (o) o.textContent = (fmt[k] || (x => (+x).toFixed(2)))(v); };
@@ -182,6 +199,12 @@ CHECKS.forEach(k => $(k).addEventListener('change', () => set(k, $(k).checked)))
 ['awb','size'].forEach(k => $(k).addEventListener('change', () => set(k, $(k).value)));
 $('fps').addEventListener('change', () => set('fps', +$('fps').value));
 $('recSize').addEventListener('change', () => set('recSize', $('recSize').value));
+$('micSource').addEventListener('change', () => set('micSource', $('micSource').value));
+['nr', 'edge'].forEach(k => $(k).addEventListener('change', () => set(k, $(k).value)));
+['preRoll', 'lapse'].forEach(k => $(k).addEventListener('change', () => set(k, +$(k).value)));
+$('photoBtn').addEventListener('click', () => send({t: 'photo'}));
+$('wbCard').addEventListener('click', () => send({t: 'wb_card'}));
+['scene', 'take'].forEach(k => $(k).addEventListener('change', () => set(k, parseInt($(k).value, 10) || 0)));
 ['profile','lut','recCodec'].forEach(k => $(k).addEventListener('change', () => set(k, $(k).value)));
 $('lutDel').addEventListener('click', () => { const n = $('lut').value; if (n !== 'none' && n !== 'rec709' && confirm('Excluir a LUT "' + n + '"?')) send({t: 'lut_del', name: n}); });
 // .cube -> [N][RGB de 8 bits], em base64, mandado em pedacos (o telefone aceita mensagens de ate 1 MB)
@@ -254,6 +277,17 @@ function render() {
     $('recSize').innerHTML = rs.map(o => `<option value="${esc(o)}">${esc(SIZE_NAME[o] || o)}</option>`).join('');
   }
   $('recSize').value = S.recSize || 'same';
+  const mics = [{id: 'auto', name: 'Automático'}].concat(CAPS.mics || []);
+  if ($('micSource').dataset.sig !== mics.map(m => m.id + m.name).join()) {
+    $('micSource').dataset.sig = mics.map(m => m.id + m.name).join();
+    $('micSource').innerHTML = mics.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  }
+  $('micSource').value = S.micSource || 'auto';
+  $('nr').value = S.nr || 'off'; $('edge').value = S.edge || 'off';
+  $('preRoll').value = String(S.preRoll || 0); $('lapse').value = String(S.lapse || 0);
+  $('faceAf_w').classList.toggle('dim', CAPS.faceAf === false || S.afManual);
+  if (document.activeElement !== $('scene')) $('scene').value = S.scene || 0;
+  if (document.activeElement !== $('take')) $('take').value = S.take || 1;
   $('profile').value = S.profile || 'normal'; $('recCodec').value = S.recCodec || 'h264';
   $('recCodec_r').classList.toggle('dim', CAPS.hevc === false);
   const lutOpts = ['none', 'rec709'].concat(LUTS);
@@ -281,6 +315,7 @@ function renderLive(l) {
   LIVE = l || {};
   $('conn').classList.toggle('on', !!l.running); $('conn').lastElementChild.textContent = l.running ? 'no ar' : 'parada';
   const st = l.stats || {}, r = l.rec || {};
+  $('wbCard').textContent = l.wbCard ? 'Medindo o cartão…' : 'Branco pelo cartão'; $('wbCard').classList.toggle('on', !!l.wbCard);
   $('camBtn').lastElementChild.textContent = l.camOn === false ? 'desligada' : 'ligada'; $('camBtn').classList.toggle('stop', l.camOn === false);
   const scrOff = !!l.standby || l.screenOff === true;
   $('scrBtn').lastElementChild.textContent = scrOff ? 'desligada' : 'ligada'; $('scrBtn').classList.toggle('stop', scrOff);

@@ -81,6 +81,10 @@ class CamEngine(
     @Volatile var peaking = false
     @Volatile var zebra = false
     @Volatile var falseColor = false
+    /** Luminancia (0..1) a partir da qual a zebra aparece. */
+    @Volatile var zebraLevel = 0.94f
+    /** Lupa: o monitor mostra a imagem ampliada em volta do ponto de foco (ou do centro). */
+    @Volatile var magnify = false
 
     // medidor de audio (microfone do telefone); durante a gravacao o nivel vem do proprio gravador
     fun setMeter(on: Boolean) { mic.meter = on; mic.update() }
@@ -88,8 +92,28 @@ class CamEngine(
 
     /** Liga ou desliga o envio do microfone para o OBS, conforme a configuracao. */
     fun micChanged() {
+        mic.gain = Math.pow(10.0, s.micGain / 20.0).toFloat()
+        val dev = micInputs().firstOrNull { it.id.toString() == s.micSource }
+        if (mic.device?.id != dev?.id) { mic.device = dev; mic.reopen() }
         mic.onPcm = if (s.micLive) ::sendPcm else null
         mic.update()
+    }
+
+    /** Entradas de audio que fazem sentido oferecer: microfone do aparelho, USB, fone com fio, Bluetooth. */
+    fun micInputs(): List<android.media.AudioDeviceInfo> = try {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS).filter {
+            it.type in setOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC, android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        }
+    } catch (_: Exception) { emptyList() }
+
+    private fun micName(d: android.media.AudioDeviceInfo): String = when (d.type) {
+        android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Telefone" + (if (d.address.isNullOrBlank()) "" else " (" + d.address + ")")
+        android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> "USB " + d.productName
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Fone com fio"
+        else -> "Bluetooth " + d.productName
     }
 
     // audio ao vivo: [3][relogio de parede, 8 bytes][PCM 16 bits mono 48 kHz]
@@ -103,6 +127,12 @@ class CamEngine(
     }
     @Volatile var histogramOn = false
     @Volatile var onHistogram: ((IntArray) -> Unit)? = null
+    /** Waveform (96 colunas x 64 niveis) e vectorscope (64 x 64, Cb na horizontal e Cr na vertical), em contagens. */
+    @Volatile var scopesOn = false
+    @Volatile var onScopes: ((IntArray, IntArray) -> Unit)? = null
+    /** Media RGB (0..255) do quadradinho central, medida quando probe esta ligado (branco pelo cartao). */
+    @Volatile var probe = false
+    @Volatile var centerRgb: FloatArray? = null
     private var frameNo = 0
     private var histBuf: ByteBuffer? = null
     /** Ponto de foco/exposicao escolhido no toque, em coordenadas da saida (0..1, origem no canto superior esquerdo). */
@@ -132,7 +162,12 @@ class CamEngine(
     private var recCodec: MediaCodec? = null
     private var recSurface: Surface? = null
     private var eglRec: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var lapseIn = 0L
+    private var lapseOut = 0L
     @Volatile private var recSep = false
+    private val pre = java.util.ArrayDeque<Recorder.Frame>()
+    private var preKeyAt = 0L
+    private fun takePre(): List<Recorder.Frame> = synchronized(pre) { val l = ArrayList(pre); pre.clear(); l }
     private val hasHevc: Boolean by lazy {
         try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { ci -> ci.isEncoder && ci.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) } } }
         catch (_: Exception) { false }
@@ -213,6 +248,44 @@ class CamEngine(
     @Volatile var liveIso = 0
     @Volatile var liveExpUs = 0L
     @Volatile var liveTonemap = -1
+    /** Distancia de foco que a lente esta usando, em dioptrias (1 / metros); 0 = infinito. */
+    @Volatile var liveFocus = 0f
+    private var faceRect: android.graphics.Rect? = null
+    private var faceAt = 0L
+    /** Rosto acompanhado, em coordenadas da saida: centro (u, v) e meia largura; null = nenhum. */
+    @Volatile var facePoint: FloatArray? = null
+
+    private fun onFaces(faces: Array<android.hardware.camera2.params.Face>?) {
+        val c = chars ?: return
+        val best = faces?.maxByOrNull { it.bounds.width() * it.bounds.height() }?.bounds
+        val now = System.currentTimeMillis()
+        if (best == null) {
+            if (faceRect != null && now - faceAt > 1500) { faceRect = null; facePoint = null; pushRequest() }   // sumiu: volta ao quadro todo
+            return
+        }
+        facePoint = sensorToOut(c, best)
+        val old = faceRect
+        val moved = old == null || Math.abs(old.centerX() - best.centerX()) > old.width() / 4 || Math.abs(old.centerY() - best.centerY()) > old.height() / 4
+        if (moved && now - faceAt > 350) { faceRect = android.graphics.Rect(best); faceAt = now; if (afPoint == null && !s.afManual && !s.afLock) pushRequest() }
+        else if (!moved) faceAt = now
+    }
+
+    /** Retangulo do sensor -> centro e meia largura na imagem de saida (o inverso de meteringRect). */
+    private fun sensorToOut(c: CameraCharacteristics, r: android.graphics.Rect): FloatArray? {
+        val arr = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+        val arrAspect = arr.width().toFloat() / arr.height(); val vidAspect = curW.toFloat() / curH
+        val sx = if (vidAspect < arrAspect) vidAspect / arrAspect else 1f
+        val sy = if (vidAspect > arrAspect) arrAspect / vidAspect else 1f
+        val bx = (r.centerX().toFloat() / arr.width() - 0.5f) / sx + 0.5f
+        val by = (r.centerY().toFloat() / arr.height() - 0.5f) / sy + 0.5f
+        val nx: Float; val ny: Float
+        when (sensorRot) { 90 -> { nx = 1f - by; ny = bx }; 180 -> { nx = 1f - bx; ny = 1f - by }; 270 -> { nx = by; ny = 1f - bx }; else -> { nx = bx; ny = by } }
+        var u: Float; val v: Float
+        when (rotNow) { 90 -> { u = 1f - ny; v = nx }; 180 -> { u = 1f - nx; v = 1f - ny }; 270 -> { u = ny; v = 1f - nx }; else -> { u = nx; v = ny } }
+        if (s.mirror != frontNow) u = 1f - u
+        val half = (if ((sensorRot + rotNow) % 180 == 0) r.width().toFloat() / arr.width() / sx else r.height().toFloat() / arr.height() / sy) / 2f
+        return floatArrayOf(u.coerceIn(0f, 1f), v.coerceIn(0f, 1f), half.coerceIn(0.02f, 0.5f))
+    }
     @Volatile var framesOut = 0
     @Volatile var lastError = ""
     @Volatile var running = false
@@ -317,7 +390,7 @@ class CamEngine(
     private fun beginRec() {
         if (!recWanted || recorder.active || eglCtx == EGL14.EGL_NO_CONTEXT) return
         if (recW > 0) { if (recCodec == null) createRecCodec() }
-        else { val f = encFormat; if (f != null) { recorder.start(f, recAudio); requestKey() } }
+        else { val f = encFormat; if (f != null) { recorder.start(f, recAudio, takePre()); requestKey() } }
     }
 
     /** kbps que a gravacao usa (para estimar o tempo que cabe no armazenamento). */
@@ -459,6 +532,12 @@ class CamEngine(
                 if (have?.contains(cand) == true) recSizes.put("${cand.width}x${cand.height}")
             j.put("recSizes", recSizes)
             j.put("hevc", hasHevc)
+            j.put("isoAnalogMax", c.get(CameraCharacteristics.SENSOR_MAX_ANALOG_SENSITIVITY) ?: 0)
+            j.put("faceAf", c.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)?.contains(CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE) == true)
+            j.put("focusCal", (c.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION) ?: 0) != CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED)
+            val mics = JSONArray()
+            for (m in micInputs()) mics.put(JSONObject().put("id", m.id.toString()).put("name", micName(m)))
+            j.put("mics", mics)
             j.put("stab", c.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
                 ?.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true)
         } catch (_: Exception) {}
@@ -498,7 +577,8 @@ class CamEngine(
             if (recOk) {
                 if (rs[0] > camW) { camW = rs[0]; camH = rs[1] }
                 recW = outW * rs[0] / curW; recH = outH * rs[0] / curW
-            } else if ((s.recBitrate > 0 && s.recBitrate != s.bitrate) || recHevc()) { recW = outW; recH = outH }
+            } else if ((s.recBitrate > 0 && s.recBitrate != s.bitrate) || recHevc() || s.lapse > 0) { recW = outW; recH = outH }
+            lapseIn = 0; lapseOut = 0
             lastGains = null; lastXform = null; baseGains = null; baseXform = null
             afPoint = null
 
@@ -645,6 +725,16 @@ class CamEngine(
                     } else {
                         val isKey = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
                         if (recorder.active && !recSep) recorder.onVideo(buf.duplicate(), info, isKey)
+                        else if (s.preRoll > 0 && recW == 0 && !recorder.active) synchronized(pre) {
+                            // guarda os ultimos segundos ja codificados; ao gravar, eles abrem o arquivo
+                            val d = buf.duplicate(); val arr = ByteArray(d.remaining()); d.get(arr)
+                            pre.addLast(Recorder.Frame(arr, info.presentationTimeUs, isKey))
+                            // neste modo de baixa latencia o encoder so faz quadro-chave quando pedem; sem um a cada
+                            // 2 s nao haveria por onde comecar o trecho guardado
+                            if (isKey) preKeyAt = info.presentationTimeUs
+                            else if (info.presentationTimeUs - preKeyAt > 2_000_000L) { preKeyAt = info.presentationTimeUs; requestKey() }
+                            while (pre.size > 1 && info.presentationTimeUs - pre.first.ptsUs > (s.preRoll + 2) * 1_000_000L) pre.removeFirst()
+                        } else if (pre.isNotEmpty()) synchronized(pre) { pre.clear() }
                         val head = if (isKey) csd else null
                         val hl = head?.size ?: 0
                         val p = ByteArray(9 + hl + info.size)
@@ -704,30 +794,21 @@ class CamEngine(
                 ?.contains(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true
             b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
                 if (s.stab && canStab) CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON else CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
-            if (s.fastIsp) {
-                b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
-                b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+            fun pick(want: String, have: IntArray?, fast: Int, hq: Int): Int =
+                when (want) { "hq" -> hq; "fast" -> fast; else -> 0 }.let { m -> if (have?.contains(m) == true) m else 0 }
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, pick(s.nr, c.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES),
+                CameraMetadata.NOISE_REDUCTION_MODE_FAST, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY))
+            b.set(CaptureRequest.EDGE_MODE, pick(s.edge, c.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES),
+                CameraMetadata.EDGE_MODE_FAST, CameraMetadata.EDGE_MODE_HIGH_QUALITY))
+            if (s.nr == "off" && s.edge == "off") {
                 b.set(CaptureRequest.HOT_PIXEL_MODE, CameraMetadata.HOT_PIXEL_MODE_OFF)
                 b.set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_OFF)
-            } else {
-                b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
-                b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST)
             }
-
-            // perfil plano: a curva entra no lugar do contraste da camera, antes de a imagem virar 8 bits
-            var byCam = false
-            if (s.profile == "flat") {
-                val pts = minOf(c.get(CameraCharacteristics.TONEMAP_MAX_CURVE_POINTS) ?: 0, 64)
-                val modes = c.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES) ?: IntArray(0)
-                if (pts >= 16 && modes.contains(CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)) {
-                    val curve = FloatArray(pts * 2)
-                    for (i in 0 until pts) { val x = i / (pts - 1f); curve[i * 2] = x; curve[i * 2 + 1] = Luts.flat(x) }
-                    b.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
-                    b.set(CaptureRequest.TONEMAP_CURVE, android.hardware.camera2.params.TonemapCurve(curve, curve, curve))
-                    byCam = true
-                }
-            }
-            flatByCam = byCam
+            // foco pelo rosto: a camera informa os rostos e a regiao de foco acompanha o maior
+            val canFace = c.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)?.contains(CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE) == true
+            b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE,
+                if (s.faceAf && canFace) CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE else CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF)
+            if (!s.faceAf) { faceRect = null; facePoint = null }
 
             val ranges = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
             val range = ranges?.firstOrNull { it.lower == s.fps && it.upper == s.fps }
@@ -796,9 +877,11 @@ class CamEngine(
                 b.set(CaptureRequest.LENS_FOCUS_DISTANCE, s.focus.toFloat() * minFocus)
             } else {
                 val p = afPoint
-                val rect = if (p != null) meteringRect(c, p) else null
+                val fr = faceRect
+                val rect = if (p != null) meteringRect(c, p)
+                    else if (s.faceAf && fr != null) android.hardware.camera2.params.MeteringRectangle(fr, 1000) else null
                 val hasAuto = afModes.contains(CameraMetadata.CONTROL_AF_MODE_AUTO)
-                val scanning = rect != null && System.currentTimeMillis() < afScanUntil
+                val scanning = p != null && rect != null && System.currentTimeMillis() < afScanUntil
                 // AUTO sem gatilho deixa a lente parada: e a trava. Com gatilho (toque), foca o ponto e para.
                 // Sem trava, passada a varredura, volta ao continuo acompanhando a regiao tocada.
                 if (hasAuto && (s.afLock || scanning)) {
@@ -820,6 +903,8 @@ class CamEngine(
             r.get(TotalCaptureResult.SENSOR_SENSITIVITY)?.let { liveIso = it }
             r.get(TotalCaptureResult.SENSOR_EXPOSURE_TIME)?.let { liveExpUs = it / 1000 }
             r.get(TotalCaptureResult.TONEMAP_MODE)?.let { liveTonemap = it }
+            r.get(TotalCaptureResult.LENS_FOCUS_DISTANCE)?.let { liveFocus = it }
+            if (s.faceAf) onFaces(r.get(TotalCaptureResult.STATISTICS_FACES))
             if (r.get(TotalCaptureResult.CONTROL_AWB_MODE) != CameraMetadata.CONTROL_AWB_MODE_OFF) {
                 r.get(TotalCaptureResult.COLOR_CORRECTION_GAINS)?.let { lastGains = it }
                 r.get(TotalCaptureResult.COLOR_CORRECTION_TRANSFORM)?.let { lastXform = it }
@@ -934,7 +1019,7 @@ class CamEngine(
             else if (fl > 0.90) fc = vec3(1.0,0.90,0.10);
             o = fc;
           }
-          if (uZebra > 0.5 && dot(o, vec3(0.299,0.587,0.114)) > 0.94) {
+          if (uZebra > 0.5 && dot(o, vec3(0.299,0.587,0.114)) > uZebra) {
             float st = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 14.0));
             o = mix(o, vec3(st), 0.8);
           }
@@ -1051,7 +1136,85 @@ class CamEngine(
             bins[(r * 77 + g * 150 + b * 29) shr 10]++
             i += 16
         }
-        onHistogram?.invoke(bins)
+        if (histogramOn) onHistogram?.invoke(bins)
+        if (scopesOn) {
+            val wave = IntArray(96 * 64); val vec = IntArray(64 * 64)
+            var y = 0
+            while (y < bh) {
+                var x = 0
+                while (x < bw) {
+                    val k = (y * bw + x) * 4
+                    val r = buf.get(k).toInt() and 0xff; val g = buf.get(k + 1).toInt() and 0xff; val b = buf.get(k + 2).toInt() and 0xff
+                    wave[(x * 96 / bw) * 64 + ((r * 77 + g * 150 + b * 29) shr 10)]++
+                    val cb = ((-43 * r - 85 * g + 128 * b) shr 8) + 128; val cr = ((128 * r - 107 * g - 21 * b) shr 8) + 128
+                    vec[(cr.coerceIn(0, 255) shr 2) * 64 + (cb.coerceIn(0, 255) shr 2)]++
+                    x += 2
+                }
+                y += 2
+            }
+            onScopes?.invoke(wave, vec)
+        }
+        if (probe) {
+            var sr = 0L; var sg = 0L; var sb = 0L; var cnt = 0
+            for (yy in bh * 2 / 5 until bh * 3 / 5) for (xx in bw * 2 / 5 until bw * 3 / 5) {
+                val k = (yy * bw + xx) * 4
+                sr += buf.get(k).toInt() and 0xff; sg += buf.get(k + 1).toInt() and 0xff; sb += buf.get(k + 2).toInt() and 0xff; cnt++
+            }
+            if (cnt > 0) centerRgb = floatArrayOf(sr.toFloat() / cnt, sg.toFloat() / cnt, sb.toFloat() / cnt)
+        }
+    }
+
+    // ---- foto: o quadro atual, no tamanho que a camera esta entregando, salvo em Pictures/AfincCam
+    @Volatile private var photoWanted = false
+    @Volatile var onPhoto: ((String?) -> Unit)? = null
+    fun takePhoto() { photoWanted = true }
+
+    private fun savePhoto() {
+        photoWanted = false
+        var name: String? = null
+        val fb = IntArray(1); val tx = IntArray(1)
+        try {
+            val k = maxOf(1, camW / curW)
+            val w = outW * k; val h = outH * k
+            GLES20.glGenFramebuffers(1, fb, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            tx[0] = tex2d(w, h)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fb[0])
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tx[0], 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[0])           // a unidade 1 volta a ser a do desfoque
+            GLES20.glViewport(0, 0, w, h)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pFinal, "uTexel"), 1f / w, 1f / h)
+            quadDraw()
+            val px = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+            GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pFinal, "uTexel"), 1f / outW, 1f / outH)
+            Thread({
+                try {
+                    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    px.position(0); bmp.copyPixelsFromBuffer(px)
+                    val m = android.graphics.Matrix().apply { postScale(1f, -1f) }      // o GL le de baixo para cima
+                    val up = android.graphics.Bitmap.createBitmap(bmp, 0, 0, w, h, m, false)
+                    val file = "AfincCam_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".jpg"
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, file)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AfincCam")
+                    }
+                    val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) { ctx.contentResolver.openOutputStream(uri)?.use { up.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }; name = file }
+                    bmp.recycle(); up.recycle()
+                } catch (e: Exception) { Log.w(tag, "foto: " + e.message) }
+                onPhoto?.invoke(name)
+            }, "afc-foto").start()
+        } catch (e: Exception) {
+            Log.w(tag, "foto: " + e.message)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            onPhoto?.invoke(null)
+        } finally {
+            GLES20.glDeleteFramebuffers(1, fb, 0)
+            if (tx[0] != 0) GLES20.glDeleteTextures(1, tx, 0)
+        }
     }
 
     private fun quadDraw() {
@@ -1085,7 +1248,7 @@ class CamEngine(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
 
             frameNo++
-            val histDue = histogramOn && eglPrev != EGL14.EGL_NO_SURFACE && frameNo % 6 == 0
+            val histDue = (probe || ((histogramOn || scopesOn) && eglPrev != EGL14.EGL_NO_SURFACE)) && frameNo % 6 == 0
             if (blurOn || histDue) {
                 GLES20.glViewport(0, 0, bw, bh)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
@@ -1148,15 +1311,19 @@ class CamEngine(
 
             EGLExt.eglPresentationTimeANDROID(dpy, eglSurf, t.timestamp)
             EGL14.eglSwapBuffers(dpy, eglSurf)
+            if (photoWanted) savePhoto()
 
             // gravacao em qualidade propria: o mesmo quadro, no tamanho da gravacao
-            if (eglRec != EGL14.EGL_NO_SURFACE && recW > 0) {
+            // timelapse: so um quadro a cada intervalo vai para o arquivo, com o relogio refeito para tocar na taxa normal
+            val lapseEvery = if (s.lapse > 0) maxOf(1L, Math.round(s.lapse * s.fps)) else 0L
+            val lapseSkip = lapseEvery > 0 && (lapseIn++ % lapseEvery) != 0L
+            if (eglRec != EGL14.EGL_NO_SURFACE && recW > 0 && !lapseSkip) {
                 if (EGL14.eglMakeCurrent(dpy, eglRec, eglRec, eglCtx)) {
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                     GLES20.glViewport(0, 0, recW, recH)
                     GLES20.glUniform2f(GLES20.glGetUniformLocation(pFinal, "uTexel"), 1f / recW, 1f / recH)
                     quadDraw()
-                    EGLExt.eglPresentationTimeANDROID(dpy, eglRec, t.timestamp)
+                    EGLExt.eglPresentationTimeANDROID(dpy, eglRec, if (lapseEvery > 0) (lapseOut++) * (1_000_000_000L / s.fps) else t.timestamp)
                     EGL14.eglSwapBuffers(dpy, eglRec)
                 }
                 EGL14.eglMakeCurrent(dpy, eglSurf, eglSurf, eglCtx)
@@ -1172,12 +1339,24 @@ class CamEngine(
                     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
                     val sc = minOf(prevW.toFloat() / outW, prevH.toFloat() / outH)
                     val vw = (outW * sc).toInt(); val vh = (outH * sc).toInt()
-                    GLES20.glViewport((prevW - vw) / 2, (prevH - vh) / 2, vw, vh)
+                    val vx = (prevW - vw) / 2; val vy = (prevH - vh) / 2
+                    if (magnify) {
+                        // amplia 3x em volta do ponto de foco, sem sair da area da imagem
+                        val k = 3
+                        val c = afPoint
+                        val cx = c?.get(0) ?: 0.5f; val cy = 1f - (c?.get(1) ?: 0.5f)
+                        val mx = (vx + vw / 2f - cx * vw * k).toInt().coerceIn(vx + vw - vw * k, vx)
+                        val my = (vy + vh / 2f - cy * vh * k).toInt().coerceIn(vy + vh - vh * k, vy)
+                        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                        GLES20.glScissor(vx, vy, vw, vh)
+                        GLES20.glViewport(mx, my, vw * k, vh * k)
+                    } else GLES20.glViewport(vx, vy, vw, vh)
                     GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uPeak"), if (peaking) 1f else 0f)
-                    GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uZebra"), if (zebra && !falseColor) 1f else 0f)
+                    GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uZebra"), if (zebra && !falseColor) zebraLevel.coerceIn(0.55f, 0.985f) else 0f)
                     GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uFalse"), if (falseColor) 1f else 0f)
                     GLES20.glUniform1f(GLES20.glGetUniformLocation(pFinal, "uLutOn"), if (lutReady) 1f else 0f)
                     quadDraw()
+                    GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
                     EGL14.eglSwapBuffers(dpy, eglPrev)
                 }
                 EGL14.eglMakeCurrent(dpy, eglSurf, eglSurf, eglCtx)

@@ -58,6 +58,15 @@ class Settings {
     var lut = "none"            // none | rec709 | nome de uma LUT importada
     var lutOut = false          // false = LUT so no monitor; true = tambem na transmissao e na gravacao
     var stab = false            // estabilizacao eletronica (corta um pouco a imagem e soma atraso)
+    var nr = "off"              // reducao de ruido da camera: off | fast | hq (hq pode somar atraso)
+    var edge = "off"            // nitidez da camera: off | fast | hq
+    var faceAf = false          // foco e exposicao acompanham o rosto
+    var preRoll = 0             // segundos guardados antes de apertar gravar (so quando a gravacao e o video do OBS)
+    var lapse = 0.0             // timelapse: um quadro a cada tantos segundos (0 = desligado)
+    var micGain = 0             // ganho do microfone em dB (-12 a +24)
+    var micSource = "auto"      // "auto" ou o id de uma entrada de audio (microfone USB, fone com fio...)
+    var scene = 0               // claquete: cena (0 = desligada) e tomada entram no nome do arquivo gravado
+    var take = 1
     var micLive = false         // manda o microfone do telefone para o OBS
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -70,6 +79,8 @@ class Settings {
         put("brightness", brightness); put("contrast", contrast); put("saturation", saturation); put("sharpen", sharpen)
         put("recAudio", recAudio); put("recSize", recSize); put("recBitrate", recBitrate)
         put("stab", stab); put("micLive", micLive)
+        put("micGain", micGain); put("micSource", micSource); put("scene", scene); put("take", take)
+        put("nr", nr); put("edge", edge); put("faceAf", faceAf); put("preRoll", preRoll); put("lapse", lapse)
         put("recCodec", recCodec); put("profile", profile); put("lut", lut); put("lutOut", lutOut)
     }
 
@@ -126,6 +137,15 @@ class Settings {
             "lut" -> { lut = v.toString().ifBlank { "none" }; LUT }
             "lutOut" -> { lutOut = b(); FX }
             "micLive" -> { micLive = b(); MIC }
+            "nr" -> { nr = v.toString().takeIf { it in setOf("off", "fast", "hq") } ?: "off"; fastIsp = nr == "off" && edge == "off"; REQ }
+            "edge" -> { edge = v.toString().takeIf { it in setOf("off", "fast", "hq") } ?: "off"; fastIsp = nr == "off" && edge == "off"; REQ }
+            "faceAf" -> { faceAf = b(); REQ }
+            "preRoll" -> { preRoll = d().toInt().coerceIn(0, 15); NONE }
+            "lapse" -> { val n = d().coerceIn(0.0, 60.0); if (n != lapse) { lapse = n; REOPEN } else NONE }
+            "micGain" -> { micGain = d().toInt().coerceIn(-12, 24); MIC }
+            "micSource" -> { micSource = v.toString().ifBlank { "auto" }; MIC }
+            "scene" -> { val n = d().toInt().coerceIn(0, 999); if (n != scene) { scene = n; take = 1 }; NONE }
+            "take" -> { take = d().toInt().coerceIn(1, 999); NONE }
             else -> NONE
         }
     }

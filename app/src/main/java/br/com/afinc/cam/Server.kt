@@ -72,6 +72,8 @@ class Server(
     private val httpJson: (String) -> String?,
     private val auth: Auth
 ) {
+    /** O PC avisa se esta camera esta no ar no OBS (GET /tally?on=1 ou 0). */
+    @Volatile var onTally: ((Boolean) -> Unit)? = null
     /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
     @Volatile var screenJpeg: (() -> ByteArray?)? = null
     companion object { const val DISCOVERY_PORT = 8095 }
@@ -211,6 +213,11 @@ class Server(
                 val page = headers["upgrade"] == null && path in setOf("/", "/receiver", "/receiver.html", "/dock", "/control", "/control.html")
                 if (page) send(sock, 200, "text/html; charset=utf-8", assets.open("pair.html").use { it.readBytes() })
                 else send(sock, 401, "text/plain; charset=utf-8", "pareamento necessario".toByteArray())
+                return
+            }
+            if (path == "/tally") {
+                onTally?.invoke(query.split('&').contains("on=1"))
+                send(sock, 200, "text/plain; charset=utf-8", "ok".toByteArray())
                 return
             }
             if (headers["upgrade"]?.lowercase() == "websocket") {

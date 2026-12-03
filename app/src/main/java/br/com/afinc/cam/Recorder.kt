@@ -47,15 +47,21 @@ class Recorder(private val ctx: Context, private val mic: Mic) {
     @Volatile var bytes = 0L
     @Volatile var withAudio = false
     @Volatile var lastError = ""
+    /** Trecho extra do nome do arquivo (cena e tomada), definido antes de gravar. */
+    @Volatile var label = ""
 
     fun canRecordAudio() = mic.allowed()
 
-    fun start(videoFormat: MediaFormat, wantAudio: Boolean): Boolean {
+    /** Um quadro ja codificado, guardado para a pre-gravacao. */
+    class Frame(val data: ByteArray, val ptsUs: Long, val key: Boolean)
+    private var preroll: List<Frame> = emptyList()
+
+    fun start(videoFormat: MediaFormat, wantAudio: Boolean, before: List<Frame> = emptyList()): Boolean {
       synchronized(lock) {
         if (active) return true
         lastError = ""
         try {
-            val name = "AfincCam_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+            val name = "AfincCam_" + label + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -68,6 +74,7 @@ class Recorder(private val ctx: Context, private val mic: Mic) {
             uri = u; pfd = fd
             muxer = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             vFormat = videoFormat
+            preroll = before
             vTrack = -1; aTrack = -1; started = false; gotKey = false; bytes = 0; lastAudioPts = -1
             fileName = name
             startedAt = System.currentTimeMillis()
@@ -92,6 +99,21 @@ class Recorder(private val ctx: Context, private val mic: Mic) {
         if (audioFormat != null) aTrack = m.addTrack(audioFormat)
         m.start()
         started = true
+        // pre-gravacao: o que aconteceu antes de apertar gravar, a partir do primeiro quadro-chave guardado
+        val pre = preroll
+        preroll = emptyList()
+        val from = pre.indexOfFirst { it.key }
+        if (from >= 0) try {
+            gotKey = true
+            basePts = pre[from].ptsUs
+            for (i in from until pre.size) {
+                val fr = pre[i]
+                val bi = MediaCodec.BufferInfo()
+                bi.set(0, fr.data.size, maxOf(0L, fr.ptsUs - basePts), if (fr.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                m.writeSampleData(vTrack, ByteBuffer.wrap(fr.data), bi)
+                bytes += bi.size
+            }
+        } catch (e: Exception) { Log.w(tag, "pre-gravacao: " + e.message) }
     }
 
     private fun onAudioFormat(f: MediaFormat) { synchronized(lock) { if (active && !started) beginLocked(f) } }
@@ -172,6 +194,13 @@ class Mic(private val ctx: Context) {
 
     @Volatile var db = -90f
     @Volatile var meter = false
+    /** Ganho linear aplicado ao sinal (1 = sem ganho). */
+    @Volatile var gain = 1f
+    /** Entrada preferida (microfone USB, fone com fio...); null = a que o Android escolher. */
+    @Volatile var device: android.media.AudioDeviceInfo? = null
+    @Volatile private var restart = false
+    /** Troca a entrada com a leitura em andamento. */
+    fun reopen() { restart = true }
     /** Bloco PCM de 20 ms e o relogio de parede (ms) do seu inicio. */
     @Volatile var onPcm: ((ByteArray, Long) -> Unit)? = null
     @Volatile private var aacFormat: ((MediaFormat) -> Unit)? = null
@@ -212,10 +241,12 @@ class Mic(private val ctx: Context) {
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             rec = AudioRecord(MediaRecorder.AudioSource.CAMCORDER, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 8192))
+            device?.let { try { rec.preferredDevice = it } catch (_: Exception) {} }
+            restart = false
             rec.startRecording()
             val buf = ByteArray(BLOCK)
             val info = MediaCodec.BufferInfo()
-            while (wanted()) {
+            while (wanted() && !restart) {
                 var n = 0
                 while (n < buf.size) { val r = rec.read(buf, n, buf.size - n); if (r <= 0) break; n += r }
                 if (n < buf.size) { Thread.sleep(5); continue }
@@ -223,7 +254,19 @@ class Mic(private val ctx: Context) {
                 val wall = System.currentTimeMillis() - 20
                 var pk = 0
                 var i = 0
-                while (i + 1 < n) { val v = Math.abs((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xff)); if (v > pk) pk = v; i += 8 }
+                val g = gain
+                if (g != 1f) {
+                    // ganho no proprio bloco, com corte no limite: vale para o medidor, o OBS e a gravacao
+                    while (i + 1 < n) {
+                        var v = (((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xff)) * g).toInt()
+                        // limitador: acima de ~-3 dB o sinal e comprimido em vez de cortar seco
+                        if (v > 23000) v = 23000 + (v - 23000) / 5 else if (v < -23000) v = -23000 + (v + 23000) / 5
+                        v = v.coerceIn(-32768, 32767)
+                        buf[i] = v.toByte(); buf[i + 1] = (v shr 8).toByte()
+                        val a = Math.abs(v); if (a > pk) pk = a
+                        i += 2
+                    }
+                } else while (i + 1 < n) { val v = Math.abs((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xff)); if (v > pk) pk = v; i += 8 }
                 db = peakDb(pk)
                 onPcm?.invoke(buf.copyOf(), wall)
 

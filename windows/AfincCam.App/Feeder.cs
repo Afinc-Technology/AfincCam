@@ -31,6 +31,9 @@ public sealed class Feeder : IDisposable
         _ = Task.Run(AcceptLoop);
     }
 
+    /// <summary>Um programa acabou de abrir a camera (depois de um tempo parada): hora de comecar a decodificar.</summary>
+    public event Action? Wake;
+
     /// <summary>Um quadro NV12 novo, vindo do decodificador.</summary>
     public void Push(nint frame)
     {
@@ -59,7 +62,8 @@ public sealed class Feeder : IDisposable
                 while (!_stop.IsCancellationRequested)
                 {
                     if (s.ReadByte() < 0) break;
-                    Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
+                    long before = Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
+                    if (Environment.TickCount64 - before >= IdleMs) { try { Wake?.Invoke(); } catch { } }
                     bool fresh;
                     lock (_gate)
                     {

@@ -38,6 +38,22 @@ ficam num dock dentro dele. Só usa TCP, então funciona por cabo USB (`adb forw
 - Áudio do microfone do telefone no OBS, atrasado o mesmo tanto que o vídeo para ficar em sincronia. Toca por um
   único reprodutor contínuo e é fechado quando o microfone é desligado.
 - Estabilização eletrônica, liga e desliga.
+- Lupa de foco (amplia o monitor 3× em volta do ponto de foco) e zebra com nível ajustável (segure o botão ZEBRA).
+- Áudio: ganho de −12 a +24 dB e escolha da entrada (microfone do aparelho, USB, fone com fio), segurando o botão
+  ÁUDIO ou pelo painel.
+- Claquete: com a cena ligada, cena e tomada entram no nome do arquivo (`AfincCam_C02_T03_…`) e a tomada avança
+  sozinha a cada gravação.
+- Temperatura da bateria ao lado do espaço livre, com aviso quando o aparelho esquenta.
+- Confirmações desenhadas no próprio app, para funcionarem também pelo espelho do painel.
+- Waveform e vectorscope (com a linha do tom de pele), além do histograma.
+- Balanço de branco pelo cartão: aponte para um cartão cinza ou branco e o app acerta temperatura e matiz.
+- Foco que acompanha o rosto, escala de distância no foco manual (metros e centímetros) e transição de foco
+  entre dois pontos marcados, em 1, 2 ou 4 segundos.
+- Redução de ruído e nitidez da câmera em três níveis; aviso quando o ISO passa do ganho analógico do sensor.
+- Pré-gravação (guarda 3, 5 ou 10 s antes de apertar gravar), timelapse e foto do quadro atual.
+- Teclas de volume configuráveis: gravar, zoom contínuo ou foco contínuo.
+- Tally: moldura vermelha e "NO AR" quando a câmera está na saída de programa do OBS (com o Afinc Cam para
+  Windows rodando).
 - Gravação em H.264 ou H.265.
 - Perfil de imagem plano (curva logarítmica, aplicada pela própria câmera quando o aparelho permite) e LUTs 3D:
   uma Rec.709 embutida e arquivos `.cube` importados pelo telefone ou pelo dock. A LUT aparece no monitor e,
@@ -86,7 +102,7 @@ O que o aplicativo faz:
 - Inicia com o Windows e fica na bandeja.
 
 Limites: Windows 11; a câmera é fixa em 1280×720 a 30 fps, só vídeo; os primeiros instantes depois de abrir a
-câmera saem pretos; ao acender a tela pelo PC o telefone volta na tela de bloqueio (em Xiaomi, a permissão
+câmera (cerca de um quarto de segundo) saem pretos; ao acender a tela pelo PC o telefone volta na tela de bloqueio (em Xiaomi, a permissão
 "Mostrar na tela de bloqueio" do app evita isso); o instalador ainda não é assinado, então o Windows mostra o
 aviso do SmartScreen.
 
@@ -138,6 +154,13 @@ Em aparelhos Xiaomi/HyperOS a instalação por USB só funciona com a tela desbl
 Variáveis: `AFINCCAM_SOURCE` (nome da fonte no OBS), `AFINCCAM_OBS`, `AFINCCAM_PORT`.
 
 ## Limitações conhecidas
+
+- 10 bits/HDR e 120 fps não entram no POCO F4: a câmera dele não oferece perfis de faixa dinâmica, e os 120 fps
+  só existem num modo de alta velocidade que não aceita os controles manuais.
+- A pré-gravação só vale quando a gravação é o mesmo vídeo da transmissão (qualidade "= OBS") e não traz som no
+  trecho anterior ao toque. O timelapse grava sem som.
+- A foto sai no tamanho do vídeo que a câmera está entregando (1080p, ou 4K com a gravação em 4K), não na
+  resolução total do sensor.
 
 - Testado em **um** aparelho (POCO F4, Android 14). A descoberta de lentes e os controles manuais
   dependem do que cada fabricante expõe; relatos de outros modelos são bem-vindos.

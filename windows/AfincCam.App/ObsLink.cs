@@ -107,6 +107,33 @@ public sealed class ObsLink
         finally { _busy = false; }
     }
 
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(1500) };
+    private long _tallyAt;
+    private bool _tallyBusy;
+
+    /// <summary>
+    /// Tally: a cada poucos segundos, avisa o telefone se a fonte esta no ar (na saida de programa do OBS).
+    /// O aviso expira sozinho no telefone se deixar de ser renovado.
+    /// </summary>
+    public async Task Tally(string? host)
+    {
+        if (host == null || _tallyBusy || Environment.TickCount64 - _tallyAt < 2500) return;
+        _tallyAt = Environment.TickCount64;
+        _tallyBusy = true;
+        try
+        {
+            bool on = false;
+            using (var s = new Session())
+            {
+                if (await s.Open())
+                    on = (await s.Request("GetSourceActive", new JsonObject { ["sourceName"] = Source }))?["videoActive"]?.GetValue<bool>() == true;
+            }
+            using var r = await Http.GetAsync("http://" + host + "/tally?on=" + (on ? "1" : "0"));
+        }
+        catch { }
+        finally { _tallyBusy = false; }
+    }
+
     /// <summary>Cria a fonte "Afinc Cam" na cena atual do OBS. Devolve a mensagem para mostrar ao usuario.</summary>
     public async Task<string> AddSource(string host)
     {

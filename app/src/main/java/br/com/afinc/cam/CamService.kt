@@ -70,6 +70,8 @@ class CamService : Service() {
         server = Server(PORT, assets, ::onText, ::onJoin, ::httpJson, auth)
         engine = CamEngine(this, server, settings) { main.post { broadcastState() } }
         try { server.start() } catch (e: Exception) { Log.e("AfincCam", "porta $PORT ocupada", e) }
+        server.onTally = { on -> tallyOn = on; tallyAt = System.currentTimeMillis() }
+        engine.onPhoto = { name -> main.post { onPhotoUi?.invoke(name) } }
 
         orient = object : OrientationEventListener(this) {
             override fun onOrientationChanged(o: Int) {
@@ -145,7 +147,19 @@ class CamService : Service() {
     fun lensLabel(): String = Lenses.resolve(engine.lenses, settings.lens)?.label ?: ""
     fun isRecording() = engine.recorder.active
     fun recSeconds(): Long = if (engine.recorder.active) (System.currentTimeMillis() - engine.recorder.startedAt) / 1000 else 0
-    fun toggleRecording() = main.post { if (engine.recorder.active) engine.stopRecording() else engine.startRecording(settings.recAudio); broadcastState() }
+    fun toggleRecording() = main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); broadcastState() }
+
+    /** Comeca a gravar; com a claquete ligada, cena e tomada entram no nome do arquivo e a tomada avanca. */
+    private fun startRec(audio: Boolean) {
+        val withAudio = audio && settings.lapse <= 0           // timelapse nao tem som
+        engine.recorder.label = if (settings.scene > 0) "C%02d_T%02d_".format(settings.scene, settings.take) else ""
+        if (settings.scene > 0) { settings.take = (settings.take + 1).coerceAtMost(999); save() }
+        engine.startRecording(withAudio)
+    }
+
+    /** Temperatura da bateria em graus e o nivel de aquecimento que o Android informa (0 = normal ... 3+ = serio). */
+    fun batteryTemp(): Float = (registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+    fun thermal(): Int = if (Build.VERSION.SDK_INT >= 29) (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus else 0
 
     private fun rec(): JSONObject = engine.recorder.let { r ->
         JSONObject().put("active", r.active).put("file", r.fileName)
@@ -164,6 +178,8 @@ class CamService : Service() {
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
         put("camOn", engine.enabled); put("standby", screenStandby)
+        put("temp", batteryTemp().toDouble()); put("thermal", thermal())
+        put("face", engine.facePoint != null); put("wbCard", wbCard); put("tally", tally())
         put("screenOff", !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
         put("flatByCam", engine.flatByCam); put("tonemap", engine.liveTonemap)
         put("rec", rec())
@@ -219,7 +235,7 @@ class CamService : Service() {
                 applyImpact(settings.set(j.optString("k"), j.opt("v")))
                 save(); broadcastState()
             }
-            "rec_start" -> main.post { engine.startRecording(j.optBoolean("audio", settings.recAudio)); main.postDelayed({ broadcastState() }, 400) }
+            "rec_start" -> main.post { startRec(j.optBoolean("audio", settings.recAudio)); main.postDelayed({ broadcastState() }, 400) }
             // toque vindo do espelho no dock: a = down | move | up | cancel; x, y de 0 a 1 na tela do telefone
             "touch" -> main.post { onTouch?.invoke(j.optString("a"), j.optDouble("x", 0.0).toFloat(), j.optDouble("y", 0.0).toFloat()) }
             // ligar/desligar a camera e a tela a distancia
@@ -235,6 +251,8 @@ class CamService : Service() {
             "preset_load" -> loadPreset(j.optString("name"))
             "preset_del" -> deletePreset(j.optString("name"))
             "reset" -> resetCamera()
+            "photo" -> engine.takePhoto()
+            "wb_card" -> wbFromCard()
             // LUT enviada pelo dock, ja convertida, em pedacos de texto base64
             "lut_chunk" -> main.post {
                 if (j.optInt("i") == 0) lutUpload.setLength(0)
@@ -250,6 +268,83 @@ class CamService : Service() {
     }
 
     // ---- presets e reset: usados pelo dock (acima) e pela tela do telefone
+
+    // ---- tally: o PC renova o aviso a cada poucos segundos; sem renovar, ele expira
+    @Volatile private var tallyOn = false
+    @Volatile private var tallyAt = 0L
+    fun tally(): Boolean = tallyOn && System.currentTimeMillis() - tallyAt < 8000
+
+    // ---- foto
+    @Volatile var onPhotoUi: ((String?) -> Unit)? = null
+    fun takePhoto() = engine.takePhoto()
+
+    // ---- ajustes continuos (teclas de volume, transicao de foco): mexem na camera sem gravar a cada passo
+    fun nudgeZoom(factor: Double) = main.post { settings.zoom = (settings.zoom * factor).coerceIn(1.0, 10.0); engine.applyRequest() }
+    fun nudgeFocus(delta: Double) = main.post {
+        if (!settings.afManual) { settings.afManual = true; settings.focus = focusNow() }
+        settings.focus = (settings.focus + delta).coerceIn(0.0, 1.0); engine.applyRequest()
+    }
+    fun commitNudge() = main.post { save(); broadcastState() }
+    /** Onde a lente esta agora, na escala 0 (infinito) a 1 (mais perto). */
+    fun focusNow(): Double {
+        val min = engine.caps().optDouble("minFocus", 0.0)
+        return if (min > 0) (engine.liveFocus / min).coerceIn(0.0, 1.0) else 0.0
+    }
+
+    /** Transicao de foco: vai de um ponto a outro, suavizando o comeco e o fim, no tempo pedido. */
+    private var rackToken = 0
+    fun rackFocus(from: Double, to: Double, ms: Long) = main.post {
+        val token = ++rackToken
+        val t0 = android.os.SystemClock.uptimeMillis()
+        settings.afManual = true
+        val step = object : Runnable {
+            override fun run() {
+                if (token != rackToken) return
+                val k = ((android.os.SystemClock.uptimeMillis() - t0).toDouble() / ms).coerceIn(0.0, 1.0)
+                val e = k * k * (3 - 2 * k)
+                settings.focus = from + (to - from) * e
+                engine.applyRequest()
+                if (k < 1.0) main.postDelayed(this, 33) else { save(); broadcastState() }
+            }
+        }
+        step.run()
+    }
+
+    /**
+     * Branco pelo cartao: com um cartao cinza ou branco no centro da imagem, ajusta temperatura e matiz ate o
+     * centro ficar neutro. Mede, corrige um pouco, mede de novo; para quando acerta ou depois de algumas tentativas.
+     */
+    @Volatile private var wbCard = false
+    fun wbCardActive() = wbCard
+    fun wbFromCard() = main.post {
+        if (wbCard) return@post
+        wbCard = true
+        if (settings.awb != "manual") { settings.awb = "manual"; settings.wbTint = 0.0 }
+        engine.centerRgb = null
+        engine.probe = true
+        engine.applyRequest()
+        var tries = 0
+        val step = object : Runnable {
+            override fun run() {
+                val c = engine.centerRgb
+                engine.centerRgb = null
+                var done = ++tries > 16
+                if (c != null && c[0] > 8 && c[1] > 8 && c[2] > 8) {
+                    val rb = c[0] / c[2]; val gm = c[1] / ((c[0] + c[2]) / 2f)
+                    if (Math.abs(rb - 1f) < 0.025f && Math.abs(gm - 1f) < 0.025f) done = true
+                    else {
+                        // mais Kelvin no ajuste = imagem mais quente; sobra de vermelho pede menos Kelvin
+                        settings.wbKelvin = (settings.wbKelvin * Math.pow((1.0 / rb), 0.6)).toInt().coerceIn(2000, 12000)
+                        settings.wbTint = (settings.wbTint + (gm - 1.0) * 1.6).coerceIn(-1.0, 1.0)
+                        engine.applyRequest()
+                    }
+                }
+                if (done) { wbCard = false; engine.probe = false; save(); broadcastState() }
+                else main.postDelayed(this, 380)
+            }
+        }
+        main.postDelayed(step, 500)
+    }
 
     /** A tela do app recebe "ligar/desligar o monitor"; se ela nao estiver aberta, o pedido fica guardado. */
     @Volatile var onScreen: ((Boolean) -> Unit)? = null

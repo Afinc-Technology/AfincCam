@@ -87,6 +87,7 @@ internal sealed class TrayContext : ApplicationContext
         _ui.CreateControl();
         _ = _ui.Handle;
         _decoder = new WebDecoder(_feeder);
+        _feeder.Wake += () => { try { _ui.BeginInvoke(() => _decoder.Set(_link.Host)); } catch { } };
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_status);
@@ -156,6 +157,7 @@ internal sealed class TrayContext : ApplicationContext
         // so decodifica enquanto algum programa esta usando a camera
         _decoder.Set(host != null && _feeder.Wanted ? host : null);
         _ = _obs.Sync(host, _link.State);
+        _ = _obs.Tally(host);
     }
 
     private async Task InstallApk()
