@@ -180,4 +180,23 @@ class LogicTest {
         assertEquals(1, Regex("IllegalStateException: estado ruim").findAll(d).count())
         assertTrue(d.contains("repetiu mais 2 vezes"))
     }
+
+    // ---------------------------------------------------------------- mascara do desfoque de fundo
+    @Test fun mascara_ganha_borda_suave_e_distancia_ate_a_pessoa() {
+        val w = 128; val h = 64                                         // a metade esquerda e a pessoa
+        val src = java.nio.FloatBuffer.allocate(w * h)
+        for (y in 0 until h) for (x in 0 until w) src.put(y * w + x, if (x < w / 2) 1f else 0f)
+        val o = MaskFx.build(src, w, h, null)
+        assertEquals(64, o.w); assertEquals(32, o.h)
+        fun soft(x: Int) = o.bytes.get((16 * o.w + x) * 2).toInt() and 0xff
+        fun wide(x: Int) = o.bytes.get((16 * o.w + x) * 2 + 1).toInt() and 0xff
+        assertEquals(255, soft(4)); assertEquals(0, soft(60))           // longe da borda, a mascara nao muda
+        assertTrue(soft(31) in 100..254 && soft(32) in 1..155)          // na borda, sem degrau
+        assertEquals(255, wide(2)); assertEquals(0, wide(61))
+        assertTrue(wide(31) in 110..150)                                // ~0,5 na borda da pessoa
+        assertTrue(wide(36) < wide(33) && wide(40) < wide(36))          // e cai conforme se afasta
+        // no tempo: a mascara seguinte anda 60% do caminho
+        val gone = java.nio.FloatBuffer.allocate(w * h)
+        assertEquals(0.4f, MaskFx.build(gone, w, h, o.cur).cur[16 * o.w + 4], 0.001f)
+    }
 }

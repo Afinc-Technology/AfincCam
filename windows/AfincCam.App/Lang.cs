@@ -77,6 +77,8 @@ public static class L
         ["próxima lente"] = "next lens",
         ["foto"] = "photo",
         ["App instalado no telefone."] = "App installed on the phone.",
+        ["O telefone tem uma versão anterior do Afinc Cam, assinada com outra chave (até a 1.6.0).\n\nDesinstale o Afinc Cam do telefone e instale de novo. Os presets e o pareamento se perdem; as gravações e as fotos ficam."] =
+            "The phone has an earlier version of Afinc Cam, signed with a different key (up to 1.6.0).\n\nUninstall Afinc Cam from the phone and install it again. Presets and pairing are lost; recordings and photos stay.",
         ["Não foi possível instalar pelo cabo.\n\n"] = "Could not install over the cable.\n\n",
         ["\n\nO telefone precisa estar com a depuração USB ligada (e, em Xiaomi, \"Instalar via USB\"). "] =
             "\n\nThe phone needs USB debugging turned on (and, on Xiaomi, \"Install via USB\"). ",

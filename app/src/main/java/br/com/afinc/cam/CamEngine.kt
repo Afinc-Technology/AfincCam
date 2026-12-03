@@ -218,6 +218,9 @@ class CamEngine(
     internal var bh = 180
     private var pCopy = 0
     private var pBlur = 0
+    private var pPre = 0
+    private var pBokeh = 0
+    private var maskPrev: FloatArray? = null     // a mascara anterior, para ela nao tremer de um quadro para o outro
     internal var pFinal = 0
     private val stM = FloatArray(16)
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -831,21 +834,19 @@ class CamEngine(
 
     private fun onMask(m: SegmentationMask) {
         val w = m.width; val h = m.height
-        val bb = m.buffer
-        bb.rewind()
-        val f = bb.order(ByteOrder.nativeOrder()).asFloatBuffer()
-        val n = w * h
-        if (f.remaining() < n) return
-        val out = ByteBuffer.allocateDirect(n)
-        for (i in 0 until n) out.put(i, (f.get(i) * 255f).toInt().coerceIn(0, 255).toByte())
+        val f = m.buffer.apply { rewind() }.order(ByteOrder.nativeOrder()).asFloatBuffer()
+        if (f.remaining() < w * h || w < 4 || h < 4) return
+        val out = MaskFx.build(f, w, h, maskPrev)
+        maskPrev = out.cur
+        val mw = out.w; val mh = out.h
         val myGen = gen
         eng.post {
             if (myGen != gen || eglCtx == EGL14.EGL_NO_CONTEXT) return@post
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
             GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0,
-                GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, out)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE_ALPHA, mw, mh, 0,
+                GLES20.GL_LUMINANCE_ALPHA, GLES20.GL_UNSIGNED_BYTE, out.bytes)
             maskReady = true
         }
     }
@@ -928,6 +929,7 @@ class CamEngine(
         maskReady = false
         lutTex = 0; lutReady = false
         pCopy = program(fsCopy); pBlur = program(fsBlur); pFinal = program(fsFinal)
+        pPre = program(fsPre); pBokeh = program(fsBokeh)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_BLEND)
         uploadLut()
@@ -944,7 +946,7 @@ class CamEngine(
         } catch (err: Exception) { Diag.e(err) }
         eglSurf = EGL14.EGL_NO_SURFACE
         eglCtx = EGL14.EGL_NO_CONTEXT
-        maskReady = false
+        maskReady = false; maskPrev = null
     }
 
     // ---- foto: o quadro atual, no tamanho que a camera esta entregando, salvo em Pictures/AfincCam
@@ -1000,21 +1002,40 @@ class CamEngine(
                 if (histDue) readHistogram()
             }
             if (blurOn) {
+                val mir = if (s.mirror != frontNow) 1f else 0f
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+                // 1) so o fundo, pesado pela mascara
+                GLES20.glUseProgram(pPre)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(pPre, "uTex"), 1)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(pPre, "uMask"), 2)
+                GLES20.glUniform1f(GLES20.glGetUniformLocation(pPre, "uMir"), mir)
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[1])
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[0])
+                quadDraw()
+                // 2) borrao em disco, com o raio crescendo para longe da pessoa (raio maximo: de 1% a 5% da altura)
+                val rad = 0.010f + s.blurAmount.toFloat() * 0.040f
+                GLES20.glUseProgram(pBokeh)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(pBokeh, "uTex"), 1)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(pBokeh, "uMask"), 2)
+                GLES20.glUniform1f(GLES20.glGetUniformLocation(pBokeh, "uMir"), mir)
+                GLES20.glUniform2f(GLES20.glGetUniformLocation(pBokeh, "uRad"), rad * bh / bw, rad)
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[1])
+                quadDraw()
+                // 3) uma passada leve para tirar o granulado das poucas amostras do disco
                 GLES20.glUseProgram(pBlur)
                 GLES20.glUniform1i(GLES20.glGetUniformLocation(pBlur, "uTex"), 1)
-                val spread = 0.6f + s.blurAmount.toFloat() * 2.4f
                 val uDir = GLES20.glGetUniformLocation(pBlur, "uDir")
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-                repeat(2) {
-                    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[1])
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[0])
-                    GLES20.glUniform2f(uDir, spread / bw, 0f)
-                    quadDraw()
-                    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[1])
-                    GLES20.glUniform2f(uDir, 0f, spread / bh)
-                    quadDraw()
-                }
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[1])
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[0])
+                GLES20.glUniform2f(uDir, 0.8f / bw, 0f)
+                quadDraw()
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[1])
+                GLES20.glUniform2f(uDir, 0f, 0.8f / bh)
+                quadDraw()
             }
 
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)

@@ -95,8 +95,10 @@ o app no telefone, recarrega a fonte quando a câmera volta e ajusta o tamanho d
 - Balanço de branco em Kelvin com matiz, ou medido por um cartão cinza ou branco.
 - Perfil de imagem plano (curva logarítmica) e LUTs 3D: uma Rec.709 embutida e arquivos `.cube` importados. A LUT
   aparece no monitor e, se pedido, também na transmissão e na gravação.
-- Redução de ruído e nitidez da câmera em três níveis; estabilização eletrônica; desfoque de fundo feito no
-  telefone.
+- Redução de ruído e nitidez da câmera em três níveis; estabilização eletrônica.
+- Desfoque de fundo feito no telefone, com cara de lente: borrão em disco, mais forte quanto mais longe da pessoa,
+  com a borda acompanhando o contorno da imagem. É simulado (o telefone não mede distância): a pessoa é recortada
+  por um modelo, que pode incluir o encosto da cadeira.
 - Lentes descobertas em tempo de execução (principal, ultrawide, tele, macro, frontal), inclusive as que o
   fabricante não anuncia. Zoom por pinça ou pela roleta.
 - A imagem acompanha a orientação do telefone: em pé transmite vertical, deitado transmite horizontal.
@@ -247,7 +249,9 @@ Para medir no seu equipamento: `node tools/cam.mjs watch 10`.
 - Os primeiros instantes depois de abrir a câmera (cerca de um quarto de segundo) saem pretos.
 - Ao acender a tela pelo computador, o telefone volta na tela de bloqueio (em Xiaomi, a permissão "Mostrar na tela
   de bloqueio" do app evita isso).
-- O instalador e o APK ainda não são assinados com um certificado próprio.
+- O instalador do Windows ainda não é assinado. O APK é assinado com a chave do projeto desde a 1.6.1; quem tem uma
+  versão até a 1.6.0 precisa desinstalar o app do telefone uma vez para instalar a nova (os presets e o pareamento
+  se perdem; as gravações e as fotos ficam).
 
 ## Para quem desenvolve
 
@@ -279,7 +283,7 @@ ligada nas opções do desenvolvedor.
 Requisitos: .NET 10 SDK, Inno Setup 6, o `adb` (Android platform-tools) e o APK já compilado.
 
 ```
-windows\montar-instalador.cmd -Versao 1.6.0     # gera windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.6.1     # gera windows\dist\AfincCam-Setup.exe
 ```
 
 O driver roda dentro do serviço de câmeras do Windows e precisa ser registrado como administrador; por isso o

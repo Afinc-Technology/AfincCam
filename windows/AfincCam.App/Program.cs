@@ -335,6 +335,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             var r = await _link.InstallApk(ApkPath);
             MessageBox.Show(r.Contains("Success") ? L.T("App instalado no telefone.") :
+                r.Contains("UPDATE_INCOMPATIBLE") ? L.T("O telefone tem uma versão anterior do Afinc Cam, assinada com outra chave (até a 1.6.0).\n\nDesinstale o Afinc Cam do telefone e instale de novo. Os presets e o pareamento se perdem; as gravações e as fotos ficam.") :
                 L.T("Não foi possível instalar pelo cabo.\n\n") + r + L.T("\n\nO telefone precisa estar com a depuração USB ligada (e, em Xiaomi, \"Instalar via USB\"). ") +
                 L.T("Outra forma: copie o arquivo AfincCam.apk para o telefone e abra-o lá."), "Afinc Cam");
         }

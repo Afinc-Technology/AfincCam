@@ -101,8 +101,10 @@ rotates.
 - White balance in Kelvin with tint, or measured from a gray or white card.
 - Flat picture profile (log curve) and 3D LUTs: a built-in Rec.709 and imported `.cube` files. The LUT shows on the
   monitor and, if you ask, also on the stream and the recording.
-- Camera noise reduction and sharpening in three levels; electronic stabilization; background blur done on the
-  phone.
+- Camera noise reduction and sharpening in three levels; electronic stabilization.
+- Background blur done on the phone, with a lens look: disc-shaped blur, stronger the farther from the person, with
+  the edge following the outline in the picture. It is simulated (the phone does not measure distance): the person
+  is cut out by a model, which may include the back of the chair.
 - Lenses discovered at run time (main, ultrawide, tele, macro, front), including ones the manufacturer does not
   advertise. Zoom by pinch or with the wheel.
 - The image follows the phone's orientation: upright streams vertical, sideways streams horizontal.
@@ -256,7 +258,9 @@ To measure on your equipment: `node tools/cam.mjs watch 10`.
 - The first instants after opening the camera (about a quarter of a second) come out black.
 - When you turn the screen on from the computer, the phone comes back on the lock screen (on Xiaomi, the app's
   "Show on lock screen" permission avoids this).
-- The installer and the APK are not yet signed with a certificate of their own.
+- The Windows installer is not signed yet. The APK is signed with the project key since 1.6.1; if you have a version
+  up to 1.6.0, uninstall the app from the phone once to install the new one (presets and pairing are lost;
+  recordings and photos stay).
 
 ## For developers
 
@@ -291,7 +295,7 @@ option turned on in the developer options.
 Requirements: .NET 10 SDK, Inno Setup 6, `adb` (Android platform-tools) and the APK already built.
 
 ```
-windows\montar-instalador.cmd -Versao 1.6.0     # produces windows\dist\AfincCam-Setup.exe
+windows\montar-instalador.cmd -Versao 1.6.1     # produces windows\dist\AfincCam-Setup.exe
 ```
 
 The driver runs inside the Windows camera service and has to be registered as administrator; that is why the normal

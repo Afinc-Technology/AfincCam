@@ -1,6 +1,6 @@
 # Backlog do Afinc Cam
 
-Versão fechada: **1.6.0** (diagnóstico exportável, testes automatizados, protocolo num arquivo só e as duas classes grandes fatiadas). O que está aqui ficou para depois; nada disto está em andamento.
+Versão fechada: **1.6.1** (desfoque de fundo com cara de lente; o APK passa a ser assinado com a chave do projeto). A 1.6.0 trouxe diagnóstico exportável, testes automatizados, protocolo num arquivo só e as duas classes grandes fatiadas. O que está aqui ficou para depois; nada disto está em andamento.
 
 ## Pendências de distribuição
 
@@ -8,8 +8,9 @@ O repositório é público desde 03/12/2026, com uma release só (a mais recente
 
 - **`adb` dentro do instalador.** Os termos do Android SDK restringem redistribuir esses binários. Alternativas:
   baixar na instalação ou pedir que o usuário instale.
-- **Chave de assinatura do APK.** As releases usam a chave de depuração desta máquina; um APK compilado em outra
-  não atualiza por cima. Criar uma chave própria, guardada fora do repositório.
+- **Chave de assinatura do APK: feito na 1.6.1.** A chave fica fora do repositório; o build a usa quando o
+  `local.properties` tem a linha `afinccam.signing=<arquivo>`, e sem ela sai com a chave de depuração. Falta só
+  manter uma cópia da chave fora do computador de build.
 - Sem build automático. Os testes automatizados (1.6.0) cobrem só a lógica que não depende do telefone.
 - Conferir o aplicativo do Windows e o instalador em inglês (entraram na 1.5.0 sem teste visual).
 

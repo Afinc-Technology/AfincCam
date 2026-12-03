@@ -1,7 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+// Assinatura do APK. A chave fica fora do repositorio: o local.properties (que nao vai para o git) aponta para um
+// arquivo com storeFile, storePassword, keyAlias e keyPassword, na linha  afinccam.signing=<caminho>.
+// Sem essa linha, o APK sai com a chave de depuracao do computador, o que basta para compilar e testar.
+val signing: Properties? = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}.getProperty("afinccam.signing")?.let { File(it) }?.takeIf { it.exists() }?.let { f ->
+    Properties().apply { f.inputStream().use { load(it) } }
+}
+
 android {
     namespace = "br.com.afinc.cam"
     compileSdk = 34
@@ -9,8 +20,22 @@ android {
         applicationId = "br.com.afinc.cam"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10600
-        versionName = "1.6.0"
+        versionCode = 10601
+        versionName = "1.6.1"
+    }
+    signing?.let { p ->
+        signingConfigs {
+            create("afinc") {
+                storeFile = File(p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
+        }
+        buildTypes {
+            getByName("debug") { signingConfig = signingConfigs.getByName("afinc") }
+            getByName("release") { signingConfig = signingConfigs.getByName("afinc") }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
