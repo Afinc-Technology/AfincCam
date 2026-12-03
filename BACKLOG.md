@@ -1,6 +1,22 @@
 # Backlog do Afinc Cam
 
-Versão fechada: **1.4.1** (03/12/2026). O que está aqui ficou para depois; nada disto está em andamento.
+Versão fechada: **1.4.2** (03/12/2026). O que está aqui ficou para depois; nada disto está em andamento.
+
+## Antes de tornar o repositório público
+
+Revisão feita em 03/12/2026. Corrigido na 1.4.2: o endereço local recusava nada (qualquer site aberto no navegador
+alcançava a câmera); README, créditos de terceiros e SECURITY.md. Falta decidir:
+
+- **E-mail pessoal nos commits.** Todo o histórico leva o e-mail pessoal do autor. Trocar exige reescrever os
+  commits e as tags (push forçado).
+- **Releases antigas.** A 1.0.x aceitava qualquer um na rede sem código; a 1.4.0 tem a webcam lenta; todas até a
+  1.4.1 têm a falha do endereço local. Apagar as antigas ou publicar só a partir da 1.4.2.
+- **`adb` dentro do instalador.** Os termos do Android SDK restringem redistribuir esses binários. Alternativas:
+  baixar na instalação ou pedir que o usuário instale.
+- **Chave de assinatura do APK.** As releases usam a chave de depuração desta máquina; um APK compilado em outra
+  não atualiza por cima. Criar uma chave própria, guardada fora do repositório.
+- **Relato privado de falhas** no GitHub: ligar em Settings → Security (o SECURITY.md aponta para ele).
+- README só em português e sem imagens; sem testes nem build automático.
 
 ## Conferências pendentes
 

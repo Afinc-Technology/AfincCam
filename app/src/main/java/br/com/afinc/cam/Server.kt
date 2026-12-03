@@ -209,6 +209,31 @@ class Server(
     private fun param(query: String, name: String): String? =
         query.split('&').firstOrNull { it.startsWith("$name=") }?.substring(name.length + 1)?.let { try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it } }
 
+    // ---- de onde vem o pedido
+    // O endereco local (127.0.0.1:8080) e alcancavel por qualquer pagina aberta no navegador do computador. Sem
+    // conferir a origem, um site qualquer conseguiria ver a camera e controla-la. Entao so entram:
+    //  - programas (o Afinc Cam do computador, o adb, scripts): nao mandam "Origin";
+    //  - as paginas do proprio Afinc Cam (mesma origem) e a pagina interna do aplicativo do Windows;
+    //  - paginas servidas no proprio computador (localhost), para quem desenvolve.
+    // O nome pedido (Host) tem de ser um endereco numerico ou "localhost": isso barra o truque de apontar um
+    // dominio de fora para 127.0.0.1.
+    private val numericHost = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
+    private fun hostOnly(h: String) = if (h.startsWith("[")) h.substringBefore("]") + "]" else h.substringBefore(':')
+    private fun localName(n: String) = n == "127.0.0.1" || n == "localhost" || n == "[::1]"
+
+    /** Devolve null se o pedido pode entrar, ou o motivo da recusa. */
+    private fun refuse(headers: Map<String, String>): String? {
+        val host = headers["host"] ?: ""
+        val name = hostOnly(host)
+        if (name.isNotEmpty() && !localName(name) && !numericHost.matches(name)) return "nome de host nao aceito"
+        val origin = headers["origin"]
+        if (origin == null) return if (headers["sec-fetch-site"] == "cross-site") "pedido vindo de outro site" else null
+        if (origin == "https://afinccam.app") return null
+        if (!origin.startsWith("http://")) return "origem nao aceita"
+        val o = origin.removePrefix("http://")
+        return if (o == host || localName(hostOnly(o))) null else "origem nao aceita"
+    }
+
     private fun handle(sock: Socket, trustLocal: Boolean) {
         var client: WsClient? = null
         try {
@@ -227,6 +252,9 @@ class Server(
                 val i = l.indexOf(':')
                 if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
             }
+            refuse(headers)?.let { why -> send(sock, 403, "text/plain; charset=utf-8", why.toByteArray()); return }
+            // quem passou e veio de uma pagina aceita pode ler a resposta; os demais nao recebem essa permissao
+            val cors = headers["origin"]?.let { "Access-Control-Allow-Origin: $it\r\nVary: Origin\r\n" } ?: ""
             // Pelo cabo (tunel adb) a conexao chega como local e entra direto. Pela rede, precisa da chave do
             // pareamento: cabecalho X-Afc-Token (o Afinc Cam do PC), cookie "afc" (navegador) ou ?k= na URL.
             val token = headers["x-afc-token"]
@@ -270,7 +298,7 @@ class Server(
                 }
                 val ok = j.optString("t").isNotEmpty() && onDo != null
                 if (ok) try { onDo?.invoke(j) } catch (_: Exception) {}
-                send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "falta o comando (t=)").toByteArray(), "Access-Control-Allow-Origin: *\r\n")
+                send(sock, if (ok) 200 else 404, "text/plain; charset=utf-8", (if (ok) "ok" else "falta o comando (t=)").toByteArray(), cors)
                 return
             }
             if (path == "/file" || path == "/file_del") {
@@ -310,7 +338,7 @@ class Server(
                 onJoin(c)
                 readLoop(c, ins)
             } else {
-                serveHttp(sock, path)
+                serveHttp(sock, path, cors)
             }
         } catch (_: Exception) {
         } finally {
@@ -351,7 +379,7 @@ class Server(
         o.flush()
     }
 
-    private fun serveHttp(sock: Socket, path: String) {
+    private fun serveHttp(sock: Socket, path: String, cors: String) {
         val asset = when (path) {
             "/", "/receiver", "/receiver.html" -> "receiver.html"
             "/dock", "/control", "/control.html" -> "control.html"
@@ -374,7 +402,7 @@ class Server(
             o.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         } else {
             o.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
-                    "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").toByteArray())
+                    "Cache-Control: no-store\r\n" + cors + "Connection: close\r\n\r\n").toByteArray())
             o.write(body)
         }
         o.flush()
