@@ -1,7 +1,9 @@
 # Afinc Cam
 
 Transforma um telefone Android em câmera de gravação e transmissão para o OBS, com baixa latência e controles
-de câmera profissional. Gratuito e de código aberto, feito pela [Afinc Technology](https://www.afinc.com.br/).
+de câmera profissional. Feito pela [Afinc Technology](https://www.afinc.com.br/).
+
+**100% gratuito, e sempre será. Sem anúncios.** O código é aberto, sob a licença MIT.
 
 ```
 Telefone                                                  PC
@@ -13,6 +15,15 @@ Camera2 → OpenGL → H.264 (hardware) → :8080  ── USB ──►  OBS (fo
 
 O telefone faz o trabalho pesado: captura, aplica cor e desfoque, codifica por hardware e grava. O computador só
 recebe o vídeo pronto, por cabo USB.
+
+## Por que existe
+
+O Afinc Cam nasceu de um telefone velho, que já não recebia atualizações do fabricante, mas tinha ótimas câmeras.
+Em vez de aposentá-lo, a ideia foi dar poderes a essas câmeras: controle manual de verdade, ferramentas de
+monitoração e uma ligação de baixa latência com o OBS, para usar o aparelho em transmissões e gravações.
+
+Se você tem um telefone assim parado numa gaveta, ele provavelmente filma melhor do que a webcam do seu
+computador. O Afinc Cam é para aproveitá-lo.
 
 ## O que você precisa
 

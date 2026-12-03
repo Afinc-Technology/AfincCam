@@ -5,12 +5,11 @@ Versão fechada: **1.4.2** (03/12/2026). O que está aqui ficou para depois; nad
 ## Antes de tornar o repositório público
 
 Revisão feita em 03/12/2026. Corrigido na 1.4.2: o endereço local recusava nada (qualquer site aberto no navegador
-alcançava a câmera); README, créditos de terceiros e SECURITY.md. Falta decidir:
+alcançava a câmera); README, créditos de terceiros e SECURITY.md. As releases antigas (1.0.0 a 1.4.1), que tinham
+essa falha, foram apagadas em 03/12/2026; ficou só a 1.4.2 (as tags continuam no histórico). Falta decidir:
 
 - **E-mail pessoal nos commits.** Todo o histórico leva o e-mail pessoal do autor. Trocar exige reescrever os
   commits e as tags (push forçado).
-- **Releases antigas.** A 1.0.x aceitava qualquer um na rede sem código; a 1.4.0 tem a webcam lenta; todas até a
-  1.4.1 têm a falha do endereço local. Apagar as antigas ou publicar só a partir da 1.4.2.
 - **`adb` dentro do instalador.** Os termos do Android SDK restringem redistribuir esses binários. Alternativas:
   baixar na instalação ou pedir que o usuário instale.
 - **Chave de assinatura do APK.** As releases usam a chave de depuração desta máquina; um APK compilado em outra
@@ -37,6 +36,32 @@ Recursos entregues, mas ainda não vistos funcionando de ponta a ponta:
 - **Sessão longa só por Wi-Fi**, sem cabo.
 - **Prévia do vídeo no painel na RTX 3060** (neste notebook a decodificação é por software).
 
+## Princípios
+
+- **100% gratuito, e sempre será. Sem anúncios.** Nenhum item deste backlog pode virar recurso pago, versão
+  "pro" ou espaço de propaganda.
+- **Foco em gravação e transmissão com o OBS.** Usar como webcam em reuniões é consequência, não o objetivo.
+- **Origem:** aproveitar telefones antigos, sem atualizações, mas com boas câmeras.
+
+## Próxima frente: versão para iPhone
+
+Decidido em 03/12/2026 que entra no backlog como a próxima frente grande. O que ela exige:
+
+- **Um Mac com Xcode.** Não há como compilar nem instalar um app de iOS sem ele (não há hoje).
+- **Conta de desenvolvedor da Apple** (paga, anual) para instalar em aparelhos por mais de alguns dias e para
+  distribuir (TestFlight ou App Store). O app continua gratuito; o custo é de quem publica.
+- **App novo, em Swift.** O app Android não se converte. O que se aproveita é o que roda fora dele: o protocolo
+  (porta 8080, WebSocket de vídeo e de controle), as páginas servidas pelo telefone (receptor do OBS e painel) e
+  todo o Afinc Cam para Windows.
+- **Câmera e codificação:** AVFoundation para os controles manuais (ISO, obturador, branco, foco) e VideoToolbox
+  para o H.264/H.265 por hardware. Conferir, recurso por recurso, o que o iOS deixa controlar.
+- **Ligação por cabo sem `adb`.** No iPhone o túnel USB é pelo serviço da Apple (usbmuxd; no Windows vem com o
+  suporte a dispositivos Apple). O aplicativo do Windows precisa aprender esse segundo caminho.
+- **Gravação local** na biblioteca de Fotos ou em Arquivos, com as permissões do iOS.
+
+Primeiro passo quando houver um Mac: um app mínimo que capture, codifique e sirva o `/stream` no mesmo formato,
+para a fonte do OBS e a câmera do Windows funcionarem sem mudança.
+
 ## Recursos
 
 Em ordem de prioridade se a ideia for distribuir; para uso próprio, 4 e 6 rendem mais.
@@ -53,7 +78,6 @@ Em ordem de prioridade se a ideia for distribuir; para uso próprio, 4 e 6 rende
 
 ## Adiados antes
 
-- **iPhone** (precisa de um Mac para compilar).
 - **Play Store** e assinatura do APK.
 - **Áudio estéreo** e monitor por fone.
 - **Desaperto anamórfico** e **proxy salvo** junto da gravação.
