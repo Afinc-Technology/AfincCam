@@ -41,16 +41,16 @@ In the images below, the checkerboard is the app's test pattern, shown in place 
 The phone screen, with the readouts at the top, the tools at the bottom and the adjustment wheel on the right
 (here, the ISO wheel):
 
-![Phone screen with the controls and the ISO wheel](docs/img/telefone-controles.jpg)
+![Phone screen with the controls and the ISO wheel](docs/img/phone-controls-en.jpg)
 
 With the scopes on: histogram and audio meter on the left, waveform and vectorscope on the right:
 
-![Phone screen with histogram, waveform and vectorscope](docs/img/telefone-escopos.jpg)
+![Phone screen with histogram, waveform and vectorscope](docs/img/phone-scopes-en.jpg)
 
 The Afinc Cam for Windows panel (the same one that goes into OBS as a dock), with the preview of the transmitted
 video:
 
-<img src="docs/img/painel.jpg" width="380" alt="Control panel with the preview of the transmitted video">
+<img src="docs/img/panel-en.jpg" width="380" alt="Control panel with the preview of the transmitted video">
 
 ## What you need
 
@@ -266,8 +266,7 @@ windows/instalador/       installer script (Inno Setup)
 tools/                    build scripts and scripts for use without the Windows application
 ```
 
-Code comments and commit messages are in Portuguese. The screenshots above were taken with the interface in
-Portuguese.
+Code comments and commit messages are in Portuguese.
 
 ### Building the Android app
 

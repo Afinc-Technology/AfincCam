@@ -185,6 +185,13 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         if (!startHidden) ShowPanel();
+        // diagnostico: "--show-menu" abre o menu da bandeja sozinho, tres segundos depois de iniciar (para conferir os textos)
+        if (Environment.GetCommandLineArgs().Contains("--show-menu"))
+        {
+            var once = new System.Windows.Forms.Timer { Interval = 3000 };
+            once.Tick += (_, _) => { once.Stop(); menu.Show(Cursor.Position); };
+            once.Start();
+        }
     }
 
     private static string ApkPath => Path.Combine(AppContext.BaseDirectory, "AfincCam.apk");
