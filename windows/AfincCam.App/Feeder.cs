@@ -21,6 +21,13 @@ public sealed class Feeder : IDisposable
     private int _latestFmt = -1;
     private volatile int _format;
 
+    /// <summary>Formatos que a camera oferece (um bit por formato); o driver pergunta quando a camera e criada.</summary>
+    public volatile int FormatMask = 1;
+    private int _realCount, _realFps;
+    private long _fpsAt;
+    /// <summary>Quantos quadros do telefone por segundo estao chegando a camera.</summary>
+    public int RealFps => Environment.TickCount64 - Interlocked.Read(ref _realAt) < 2000 ? _realFps : 0;
+
     /// <summary>Formato que o programa que usa a camera pediu (indice em Shared.FormatW/H).</summary>
     public int Format => _format;
     private long _latestAt, _realAt = -100000, _lastRequest = -100000;
@@ -46,7 +53,11 @@ public sealed class Feeder : IDisposable
     public void Push(nint frame, bool real, int fmt)
     {
         lock (_gate) { Marshal.Copy(frame, _latest, 0, Shared.BytesOf(fmt)); _latestFmt = fmt; _latestAt = Environment.TickCount64; }
-        if (real) Interlocked.Exchange(ref _realAt, Environment.TickCount64);
+        if (!real) return;
+        long now = Environment.TickCount64;
+        Interlocked.Exchange(ref _realAt, now);
+        _realCount++;
+        if (now - _fpsAt >= 1000) { _realFps = (int)Math.Round(_realCount * 1000.0 / Math.Max(1, now - _fpsAt)); _realCount = 0; _fpsAt = now; }
     }
 
     private async Task AcceptLoop()
@@ -72,6 +83,7 @@ public sealed class Feeder : IDisposable
                 {
                     int ask = s.ReadByte();
                     if (ask < 0) break;
+                    if (ask == Shared.AskFormats) { s.WriteByte((byte)FormatMask); continue; }
                     int fmt = Math.Clamp(ask - 1, 0, Shared.FormatCount - 1);
                     _format = fmt;
                     long before = Interlocked.Exchange(ref _lastRequest, Environment.TickCount64);
@@ -150,7 +162,9 @@ public sealed class WebDecoder : IDisposable
             {
                 var b = _buffer;
                 // a pagina avisa: bit 0 = posicao na memoria, bit 1 = animacao de espera, o resto = formato do quadro
-                if (b == null || !int.TryParse(e.WebMessageAsJson, out int m) || m < 0) return;
+                var json = e.WebMessageAsJson;
+                if (json.StartsWith("{")) { try { using var d = System.Text.Json.JsonDocument.Parse(json); if (d.RootElement.TryGetProperty("stat", out var st)) Tools.Log("decodificador: " + st.GetString()); } catch { } return; }
+                if (b == null || !int.TryParse(json, out int m) || m < 0) return;
                 int fmt = m >> 2;
                 if (fmt >= Shared.FormatCount) return;
                 _feeder.Push(b.Buffer + (m & 1) * Shared.MaxFrameBytes, (m & 2) == 0, fmt);

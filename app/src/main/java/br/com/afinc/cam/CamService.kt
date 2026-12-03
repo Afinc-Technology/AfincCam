@@ -76,6 +76,7 @@ class CamService : Service() {
         server.onDo = { j -> command(null, j) }
         server.openFile = ::openFile
         server.deleteFile = ::deleteFile
+        applyNet(prefs.getBoolean("net", false))
         autoOff = prefs.getInt("autoOff", 10)
         lastUse = System.currentTimeMillis()
         server.onTally = { on -> tallyOn = on; tallyAt = System.currentTimeMillis() }
@@ -129,6 +130,15 @@ class CamService : Service() {
             main.postDelayed(this, 1000)
         }
     }
+
+    // ---- rede opcional: por padrao so o cabo USB; pelo Wi-Fi so quando ligado aqui
+    @Volatile var netOn = false
+        private set
+    private fun applyNet(on: Boolean) {
+        netOn = on; server.netOn = on; secure.enabled = on
+        if (!on) { server.dropRemote(); secure.dropAll() }
+    }
+    fun setNet(on: Boolean) = main.post { applyNet(on); prefs.edit().putBoolean("net", on).apply(); broadcastState() }
 
     // ---- espera automatica: sem ninguem vendo, gravando ou mexendo por um tempo, a camera se desliga para poupar
     // bateria; volta sozinha quando alguem passa a ver a imagem ou toca na tela
@@ -276,8 +286,13 @@ class CamService : Service() {
         put("w", engine.outW); put("h", engine.outH)
         put("receivers", server.streams.size)
         put("camOn", engine.enabled); put("standby", screenStandby)
-        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers())
+        put("autoOff", autoOff); put("autoSlept", autoSlept); put("watchers", server.watchers()); put("net", netOn)
         put("temp", batteryTemp().toDouble()); put("thermal", thermal())
+        registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
+            val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            put("battery", b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) * 100 / scale)
+            put("charging", b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
         put("face", engine.facePoint != null); put("wbCard", wbCard); put("tally", tally())
         put("screenOff", !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
         put("flatByCam", engine.flatByCam); put("tonemap", engine.liveTonemap)
@@ -345,6 +360,7 @@ class CamService : Service() {
         if (autoSlept && j.optString("t") !in setOf("cam", "cam_toggle", "auto_off")) main.post { wakeIfSlept() }
         when (j.optString("t")) {
             "auto_off" -> setAutoOff(j.optInt("min", 10))
+            "net" -> setNet(j.optBoolean("on", false))
             "rec_toggle" -> main.post { if (engine.recorder.active) engine.stopRecording() else startRec(settings.recAudio); main.postDelayed({ broadcastState() }, 400) }
             "cam_toggle" -> main.post { setCam(!engine.enabled) }
             // preset pela posicao na lista (1 = primeiro, em ordem alfabetica)

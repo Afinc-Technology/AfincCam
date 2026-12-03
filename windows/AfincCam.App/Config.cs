@@ -11,6 +11,12 @@ public sealed class Config
     /// <summary>Ao trocar de cena no OBS, aplica o preset que tiver o mesmo nome da cena.</summary>
     public bool ScenePresets { get; set; } = true;
     public bool HotkeysOn { get; set; } = true;
+    /// <summary>A camera do Windows tambem oferece 1920x1080.</summary>
+    public bool Camera1080 { get; set; } = true;
+    /// <summary>A camera do Windows tambem oferece os formatos em pe (576x1024 e 1152x2048).</summary>
+    public bool CameraPortrait { get; set; } = false;
+    /// <summary>Procurar o telefone tambem pela rede (Wi-Fi). Desligado, so o cabo USB.</summary>
+    public bool Wifi { get; set; } = false;
     /// <summary>Atalho -> comando (o mesmo texto de http://127.0.0.1:8080/do?t=...).</summary>
     public Dictionary<string, string> Hotkeys { get; set; } = new()
     {

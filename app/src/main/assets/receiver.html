@@ -185,6 +185,7 @@ function onBinary(buf) {
   const ts = Number(new DataView(buf).getBigInt64(1));
   if (type === 3) { onAudio(buf, ts); return; }
   const data = u8.subarray(9);
+  if (!seen && !window.obsstudio) { waitKey = true; return; }     // fora de vista (menos no OBS, onde o corte para a camera tem de ser instantaneo): nao decodifica
   if (type === 1) {
     const c = spsCodec(data);
     if (c && (c !== codec || !dec || dec.state !== 'configured')) makeDecoder(c);
@@ -222,8 +223,8 @@ function connect() {
 }
 // Avisa o telefone quando esta fonte deixa de estar a vista (fora de cena no OBS, aba escondida): sem ninguem
 // vendo, ele pode desligar a camera sozinho para poupar bateria.
-let seen = true;
-function vis(on) { seen = on; try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'vis', on})); } catch (e) {} }
+let seen = document.visibilityState !== 'hidden';
+function vis(on) { const back = on && !seen; seen = on; if (back) { waitKey = true; askKey(); } try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'vis', on})); } catch (e) {} }
 document.addEventListener('visibilitychange', () => vis(document.visibilityState !== 'hidden'));
 window.addEventListener('obsSourceVisibleChanged', e => vis(!!(e.detail && e.detail.visible)));
 function ping() { try { ws && ws.readyState === 1 && ws.send(JSON.stringify({t: 'ping', c: now()})); } catch (e) {} }

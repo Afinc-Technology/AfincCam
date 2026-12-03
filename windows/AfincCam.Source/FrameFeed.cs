@@ -22,6 +22,22 @@ namespace AfincCam.Source
         private static bool _have;
         private static long _retryAt;
 
+        /// <summary>Quais formatos o aplicativo quer que a camera ofereca (um bit por formato). Sem resposta: so o primeiro.</summary>
+        public static int AskFormats()
+        {
+            try
+            {
+                using var c = new TcpClient { NoDelay = true };
+                if (!c.ConnectAsync(IPAddress.Loopback, Shared.FeedPort).Wait(300)) return 1;
+                c.ReceiveTimeout = 500; c.SendTimeout = 500;
+                var s = c.GetStream();
+                s.WriteByte(Shared.AskFormats);
+                int mask = s.ReadByte();
+                return mask > 0 && mask < (1 << Shared.FormatCount) ? mask | 1 : 1;
+            }
+            catch { return 1; }
+        }
+
         private static byte[] Black(int fmt)
         {
             var b = _black[fmt];

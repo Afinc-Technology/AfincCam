@@ -49,7 +49,7 @@ Type: files; Name: "{userstartup}\Afinc Cam Helper.lnk"
 
 [Run]
 Filename: "{sys}\regsvr32.exe"; Parameters: "/s ""{app}\driver\AfincCam.Source.comhost.dll"""; StatusMsg: "Registrando a câmera Afinc Cam..."; Flags: runhidden
-Filename: "{app}\app\AfincCam.exe"; Parameters: "--autostart"; Description: "Abrir o Afinc Cam"; Flags: nowait postinstall runasoriginaluser
+Filename: "{app}\app\AfincCam.exe"; Parameters: "--autostart"; Description: "Abrir o Afinc Cam"; Flags: nowait postinstall runasoriginaluser skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im AfincCam.exe"; Flags: runhidden; RunOnceId: "fechar"

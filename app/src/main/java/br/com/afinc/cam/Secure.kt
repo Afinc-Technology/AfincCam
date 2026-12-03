@@ -42,6 +42,8 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
 
     private var ss: ServerSocket? = null
     private val open = CopyOnWriteArrayList<Socket>()
+    /** Com a rede desligada no app, o canal recusa todo mundo. */
+    @Volatile var enabled = false
     @Volatile private var running = false
 
     fun start() {
@@ -78,6 +80,7 @@ class Secure(private val auth: Auth, private val trustedPort: Int, private val g
 
     private fun serve(net: Socket) {
         var inner: Socket? = null
+        if (!enabled) { try { net.close() } catch (_: Exception) {}; return }
         open.add(net)
         try {
             net.tcpNoDelay = true

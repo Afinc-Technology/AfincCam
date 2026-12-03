@@ -574,10 +574,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
                 }
             }
             "conn" -> {
-                chip(label("CÓDIGO  " + sv.pairPin().chunked(3).joinToString(" ") + "  ", 17f, Color.WHITE, bold = true, mono = true))
-                chip(label("pedido uma vez a cada computador na rede (" + sv.pairedCount() + " pareado" + (if (sv.pairedCount() == 1) "" else "s") + ") · pelo cabo USB não precisa   ", 11f, gray))
-                chip(preset("NOVO CÓDIGO", false) { confirm("Gerar um código novo? Os computadores pareados pela rede terão de parear de novo.") { sv.resetPairing(); later(250) } }
-                    .apply { setTextColor(Color.rgb(255, 120, 105)) })
+                // o cabo USB sempre funciona; a rede (Wi-Fi) so quando ligada aqui
+                val net = sv.netOn
+                chip(preset(if (net) "WI-FI LIGADO" else "WI-FI DESLIGADO", net) { sv.setNet(!net); later(300) })
+                if (net) {
+                    chip(label("CÓDIGO  " + sv.pairPin().chunked(3).joinToString(" ") + "  ", 17f, Color.WHITE, bold = true, mono = true))
+                    chip(label("pedido uma vez a cada computador na rede (" + sv.pairedCount() + " pareado" + (if (sv.pairedCount() == 1) "" else "s") + ")   ", 11f, gray))
+                    chip(preset("NOVO CÓDIGO", false) { confirm("Gerar um código novo? Os computadores pareados pela rede terão de parear de novo.") { sv.resetPairing(); later(250) } }
+                        .apply { setTextColor(Color.rgb(255, 120, 105)) })
+                } else chip(label("  só o cabo USB conecta · ligue para usar pela rede, sem cabo", 11f, gray))
             }
             "presets" -> {
                 chip(preset("+ SALVAR", false, color = ink3) { askPresetName() }.apply { background = round(Color.TRANSPARENT, 6f, blueL) })

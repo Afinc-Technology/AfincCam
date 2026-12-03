@@ -37,9 +37,13 @@ namespace AfincCam.Source
                 _queue = new ComObject<IMFMediaEventQueue>(queue);
 
                 // sempre NV12 (o que os programas de video preferem e o que o aplicativo entrega), em quatro tamanhos
-                var mediaTypes = new IMFMediaType[Shared.FormatCount];
-                for (int f = 0; f < Shared.FormatCount; f++)
+                int mask = FrameFeed.AskFormats();
+                var chosen = new System.Collections.Generic.List<int>();
+                for (int f = 0; f < Shared.FormatCount; f++) if ((mask & (1 << f)) != 0) chosen.Add(f);
+                var mediaTypes = new IMFMediaType[chosen.Count];
+                for (int i = 0; i < chosen.Count; i++)
                 {
+                    int f = chosen[i];
                     Functions.MFCreateMediaType(out var nv12Type).ThrowOnError();
                     nv12Type.SetGUID(MFConstants.MF_MT_MAJOR_TYPE, MFConstants.MFMediaType_Video).ThrowOnError();
                     nv12Type.SetGUID(MFConstants.MF_MT_SUBTYPE, MFConstants.MFVideoFormat_NV12).ThrowOnError();
@@ -50,7 +54,7 @@ namespace AfincCam.Source
                     nv12Type.SetRatio(MFConstants.MF_MT_FRAME_RATE, Shared.Fps, 1);
                     nv12Type.SetUINT32(MFConstants.MF_MT_AVG_BITRATE, (uint)(Shared.BytesOf(f) * 8 * Shared.Fps)).ThrowOnError();
                     nv12Type.SetRatio(MFConstants.MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-                    mediaTypes[f] = nv12Type;
+                    mediaTypes[i] = nv12Type;
                 }
 
                 Functions.MFCreateStreamDescriptor(index, mediaTypes.Length, mediaTypes, out var descriptor).ThrowOnError();

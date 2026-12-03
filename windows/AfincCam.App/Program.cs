@@ -74,6 +74,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _sound = new("Som do telefone no Windows");
     private readonly ToolStripMenuItem _scenePresets = new("Preset com o nome da cena do OBS") { CheckOnClick = true };
     private readonly ToolStripMenuItem _hotkeysOn = new("Atalhos de teclado") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _wifi = new("Conectar também por Wi-Fi") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _formats = new("Formatos da câmera do Windows");
+    private readonly ToolStripMenuItem _f1080 = new("1920×1080") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _fPortrait = new("Em pé: 576×1024 e 1152×2048") { CheckOnClick = true };
+    private long _fpsLogAt;
     private readonly Config _config = Config.Load();
     private readonly Hotkeys _hotkeys = new();
     private readonly PhoneAudio _audio = new();
@@ -102,7 +107,9 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Abrir painel", null, (_, _) => ShowPanel());
         menu.Items.Add(_scrOff);
         menu.Items.Add(_scrOn);
+        menu.Items.Add(_wifi);
         menu.Items.Add(_addObs);
+        menu.Items.Add(_formats);
         menu.Items.Add(_sound);
         menu.Items.Add(_scenePresets);
         menu.Items.Add(_hotkeysOn);
@@ -126,6 +133,21 @@ internal sealed class TrayContext : ApplicationContext
         // som do telefone: a lista de saidas e montada na hora de abrir o menu
         _sound.DropDownItems.Add("…");
         _sound.DropDownOpening += (_, _) => FillSound();
+        _wifi.Checked = _config.Wifi; _link.WifiEnabled = _config.Wifi;
+        _wifi.CheckedChanged += (_, _) => { _config.Wifi = _wifi.Checked; _config.Save(); _link.WifiEnabled = _wifi.Checked; };
+        // Formatos da camera: 1280x720 sempre. Os em pe so se marcados: muitos programas escolhem sozinhos o maior
+        // formato que a camera oferece, e acabariam numa imagem em pe com faixas pretas sem ninguem ter pedido.
+        _formats.DropDownItems.Add(new ToolStripMenuItem("1280×720 (sempre)") { Checked = true, Enabled = false });
+        _formats.DropDownItems.Add(_f1080); _formats.DropDownItems.Add(_fPortrait);
+        _f1080.Checked = _config.Camera1080; _fPortrait.Checked = _config.CameraPortrait;
+        void ApplyFormats(bool restart)
+        {
+            _feeder.FormatMask = 1 | (_config.Camera1080 ? 2 : 0) | (_config.CameraPortrait ? 12 : 0);
+            if (restart && _camera.Active) _camera.Stop();          // a camera e recriada na proxima passada, ja com a lista nova
+        }
+        ApplyFormats(false);
+        _f1080.CheckedChanged += (_, _) => { _config.Camera1080 = _f1080.Checked; _config.Save(); ApplyFormats(true); };
+        _fPortrait.CheckedChanged += (_, _) => { _config.CameraPortrait = _fPortrait.Checked; _config.Save(); ApplyFormats(true); };
         _scenePresets.Checked = _config.ScenePresets;
         _scenePresets.CheckedChanged += (_, _) => { _config.ScenePresets = _scenePresets.Checked; _config.Save(); };
         _hotkeysOn.Checked = _config.HotkeysOn;
@@ -168,10 +190,16 @@ internal sealed class TrayContext : ApplicationContext
         }
         else if (!pairing) _pairNotified = false;
 
-        string text = pairing ? "telefone na rede: digite o código no painel" : host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : "procurando o telefone…")
+        string text = pairing ? "telefone na rede: digite o código no painel" : host == null ? (_link.UsbSeen ? "telefone no USB: abra o Afinc Cam nele" : _config.Wifi ? "procurando o telefone…" : "conecte o telefone pelo cabo USB")
             : !_camera.Active ? (_camera.Error ?? "câmera parada")
             : _decoder.Error != null ? "erro: " + _decoder.Error
-            : (_feeder.InUse ? "câmera em uso" : "câmera pronta") + " · " + _link.Mode + (_link.Secure ? " cifrado" : "");
+            : (_feeder.InUse ? $"em uso {AfincCam.Source.Shared.FormatW[_feeder.Format]}×{AfincCam.Source.Shared.FormatH[_feeder.Format]} {_feeder.RealFps} fps" : "câmera pronta") + " · " + _link.Mode + (_link.Secure ? " cifrado" : "");
+        // anota de tempos em tempos como a camera esta rendendo, para dar para conferir depois
+        if (host != null && _feeder.InUse && Environment.TickCount64 - _fpsLogAt > 15000)
+        {
+            _fpsLogAt = Environment.TickCount64;
+            Tools.Log($"camera em uso: {AfincCam.Source.Shared.FormatW[_feeder.Format]}x{AfincCam.Source.Shared.FormatH[_feeder.Format]}, {_feeder.RealFps} quadros/s as {DateTime.Now:HH:mm:ss}");
+        }
         _status.Text = text;
         string tip = "Afinc Cam — " + text;
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
@@ -298,8 +326,8 @@ internal sealed class PanelForm : Form
         <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0B0B0C;color:#9A9AA1;font:15px 'Segoe UI',sans-serif;text-align:center">
         <div style="max-width:320px;line-height:1.5"><div style="font-size:26px;color:#fff;font-weight:600;margin-bottom:14px">afinc<span style="color:#2D6BEB">.</span>cam</div>
         Abra o <b style="color:#fff">Afinc Cam</b> no telefone.<br><br>
-        <span style="font-size:13px">Por <b>Wi-Fi</b>: telefone e computador na mesma rede.<br>
-        Por <b>USB</b>: ligue a depuração USB no telefone e conecte o cabo.</span></div></body></html>
+        <span style="font-size:13px">Por <b>USB</b>: ligue a depuração USB no telefone e conecte o cabo.<br>
+        Por <b>Wi-Fi</b> (opcional): ligue em CONEXÃO no telefone e marque<br>"Conectar também por Wi-Fi" no ícone da bandeja.</span></div></body></html>
         """;
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
     /// <summary>O painel pediu para apagar (false) ou acender (true) a tela do telefone.</summary>

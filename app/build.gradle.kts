@@ -9,8 +9,8 @@ android {
         applicationId = "br.com.afinc.cam"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10400
-        versionName = "1.4.0"
+        versionCode = 10401
+        versionName = "1.4.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -80,6 +80,8 @@ class Server(
     @Volatile var onTally: ((Boolean) -> Unit)? = null
     /** Espelho da tela do telefone (JPEG), fornecido pela tela enquanto ela esta aberta. */
     @Volatile var screenJpeg: (() -> ByteArray?)? = null
+    /** Aceitar conexoes pela rede (Wi-Fi). Desligado, so entra quem vem pelo cabo USB (conexao local). */
+    @Volatile var netOn = false
     /** Comando simples por HTTP (GET /do?t=...), para atalhos de teclado e botoes externos. */
     @Volatile var onDo: ((org.json.JSONObject) -> Unit)? = null
     /** Arquivos gravados: abrir (devolve o conteudo, o tamanho e o nome) e apagar. */
@@ -114,7 +116,7 @@ class Server(
                 while (running) {
                     val p = DatagramPacket(buf, buf.size)
                     ds.receive(p)
-                    if (String(p.data, 0, p.length).startsWith("AFINCCAM?")) {
+                    if (netOn && String(p.data, 0, p.length).startsWith("AFINCCAM?")) {
                         val r = ("AFINCCAM! " + port + " " + android.os.Build.MODEL).toByteArray()
                         ds.send(DatagramPacket(r, r.size, p.address, p.port))
                     }
@@ -210,6 +212,7 @@ class Server(
     private fun handle(sock: Socket, trustLocal: Boolean) {
         var client: WsClient? = null
         try {
+            if (!netOn && !sock.inetAddress.isLoopbackAddress) return        // rede desligada: nem responde
             sock.tcpNoDelay = true
             val ins = BufferedInputStream(sock.getInputStream())
             val first = readLine(ins) ?: return

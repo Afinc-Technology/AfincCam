@@ -117,6 +117,9 @@ public sealed class PhoneLink : IDisposable
     private volatile string? _relayTarget;
     private volatile bool _relaySecure;     // o telefone tem o canal cifrado: o repasse fala com ele por la
 
+    /// <summary>Procurar o telefone tambem pela rede. Desligado, so o cabo USB.</summary>
+    public volatile bool WifiEnabled;
+
     /// <summary>A ligacao pela rede esta cifrada.</summary>
     public bool Secure => _mode == "Wi-Fi" && _relaySecure;
     private volatile string? _token;        // chave do pareamento, que o repasse apresenta ao telefone em cada conexao
@@ -167,7 +170,8 @@ public sealed class PhoneLink : IDisposable
         }
         else if (_relay == null && await Alive(local)) { host = local; mode = "USB"; }     // tunel feito por fora
 
-        if (host == null && !usb)
+        if (host == null && !usb && !WifiEnabled) { StopRelay(); NeedsPairing = false; }
+        else if (host == null && !usb)
         {
             if (_relay != null && await Alive(local)) { host = local; mode = "Wi-Fi"; NeedsPairing = false; }
             else if (_relay != null && _relaySecure && _lastStatus == 401) NeedsPairing = true;    // repasse de pe, esperando o codigo

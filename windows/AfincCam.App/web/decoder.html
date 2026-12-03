@@ -44,7 +44,7 @@ function drawWaiting(g, w, h, t, msg) {
 function waiting(msg) {
   if (!shared) return;
   drawWaiting(ctx, W, H, performance.now(), msg);
-  toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN);
+  toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN); painted[slot] = '';
   chrome.webview.postMessage(slot | 2 | (FMT << 2));       // bit 1 = quadro da animacao (nao conta como imagem do telefone)
   slot ^= 1;
 }
@@ -75,14 +75,184 @@ function toNv12(p, o, off) {
   }
 }
 
+// Caminho rapido: o quadro decodificado ja vem em YUV 4:2:0, o mesmo tipo de imagem que a camera entrega. Entao os
+// planos sao copiados e, se preciso, reduzidos ou ampliados direto, sem desenhar em tela nem passar por RGB.
+// (O caminho comum, mais abaixo, desenha num canvas e converte ponto a ponto: da certo sempre, mas custa varias
+// vezes mais processador.)
+let fastBuf = null, fastBusy = false, fastOff = false;     // fastOff: o caminho rapido falhou uma vez; fica no comum
+let mapKey = '', mx = null, mfx = null, cx = null, cfx = null;
+const painted = ['', ''];                                  // o que ja esta pintado de preto em cada posicao da memoria
+
+// Tabela de onde ler cada coluna: indice da origem e peso (0 a 4) do vizinho da direita.
+function axis(dst, src) {
+  const idx = new Int32Array(dst), w = new Uint8Array(dst), r = src / dst;
+  for (let i = 0; i < dst; i++) {
+    let p = (i + 0.5) * r - 0.5; if (p < 0) p = 0;
+    let i0 = Math.floor(p); if (i0 > src - 2) { i0 = Math.max(0, src - 2); p = i0 + (src > 1 ? 1 : 0); }
+    idx[i] = i0; w[i] = Math.round((p - i0) * 4);
+  }
+  return [idx, w];
+}
+
+// Reduz/amplia um plano. sStep/dStep = 1 para plano simples, 2 para cor intercalada (NV12).
+function scalePlane(src, sOff, sStride, sStep, sw, sh, dst, dOff, dStride, dStep, dw, dh, xi, xw) {
+  const r = sh / dh;
+  for (let y = 0; y < dh; y++) {
+    let p = (y + 0.5) * r - 0.5; if (p < 0) p = 0;
+    let y0 = Math.floor(p); if (y0 > sh - 2) { y0 = Math.max(0, sh - 2); p = y0 + (sh > 1 ? 1 : 0); }
+    const fy = Math.round((p - y0) * 4), gy = 4 - fy;
+    const r0 = sOff + y0 * sStride, r1 = r0 + (sh > 1 ? sStride : 0);
+    let o = dOff + y * dStride;
+    for (let x = 0; x < dw; x++, o += dStep) {
+      const i = xi[x] * sStep, fx = xw[x], gx = 4 - fx;
+      dst[o] = ((src[r0 + i] * gx + src[r0 + i + sStep] * fx) * gy + (src[r1 + i] * gx + src[r1 + i + sStep] * fx) * fy + 8) >> 4;
+    }
+  }
+}
+
+// medidas para o registro do aplicativo: quadros que chegaram do decodificador, quantos foram entregues, e o tempo de cada etapa
+const stat = {inF: 0, outF: 0, drop: 0, copy: 0, scale: 0, fmt: "", size: ""};
+setInterval(() => {
+  if (stat.inF) chrome.webview.postMessage({stat: `decodificados ${(stat.inF / 60).toFixed(0)}/s, entregues ${(stat.outF / 60).toFixed(0)}/s, descartados ${(stat.drop / 60).toFixed(0)}/s, preparo ${(stat.copy / Math.max(1, stat.outF)).toFixed(1)} ms, leitura ${(stat.scale / Math.max(1, stat.outF)).toFixed(1)} ms, ${stat.fmt} ${stat.size} -> ${W}x${H}${fastOff ? ", caminho comum" : ""}`});
+  stat.inF = stat.outF = stat.drop = stat.copy = stat.scale = 0;
+}, 60000);
+
+async function fastCopy(f) {
+  const t0 = performance.now(); let t1 = t0;
+  stat.fmt = f.format; stat.size = f.visibleRect.width + "x" + f.visibleRect.height;
+  const sw = f.visibleRect.width, sh = f.visibleRect.height, sn = sw * sh, sq = sn >> 2, nv = f.format === 'NV12';
+  const off = slot * MAXN, n = W * H;
+  if (sw === W && sh === H && nv) {
+    await f.copyTo(shared.subarray(off, off + n + (n >> 1)), {layout: [{offset: 0, stride: W}, {offset: n, stride: W}]});
+    t1 = performance.now();
+  } else {
+    if (!fastBuf || fastBuf.length < sn + 2 * sq) fastBuf = new Uint8Array(sn + 2 * sq);
+    await f.copyTo(fastBuf, {layout: nv ? [{offset: 0, stride: sw}, {offset: sn, stride: sw}]
+                                        : [{offset: 0, stride: sw}, {offset: sn, stride: sw >> 1}, {offset: sn + sq, stride: sw >> 1}]});
+    t1 = performance.now();
+    // cabe inteira, com faixas pretas se a proporcao for outra (telefone em pe numa camera deitada, e o contrario)
+    const k = Math.min(W / sw, H / sh);
+    const dw = Math.min(W, Math.round(sw * k) & ~1), dh = Math.min(H, Math.round(sh * k) & ~1);
+    const ox = ((W - dw) >> 1) & ~1, oy = ((H - dh) >> 1) & ~1;
+    const key = sw + 'x' + sh + '>' + dw + 'x' + dh + '@' + W + 'x' + H;
+    if (key !== mapKey) { [mx, mfx] = axis(dw, sw); [cx, cfx] = axis(dw >> 1, sw >> 1); mapKey = key; }
+    if (painted[slot] !== key) { shared.fill(16, off, off + n); shared.fill(128, off + n, off + n + (n >> 1)); painted[slot] = key; }
+    if (dw === sw && dh === sh) {
+      for (let y = 0; y < dh; y++) shared.set(fastBuf.subarray(y * sw, y * sw + sw), off + (oy + y) * W + ox);
+    } else scalePlane(fastBuf, 0, sw, 1, sw, sh, shared, off + oy * W + ox, W, 1, dw, dh, mx, mfx);
+    const cOut = off + n + (oy >> 1) * W + ox, cw = dw >> 1, ch = dh >> 1, scw = sw >> 1, sch = sh >> 1;
+    if (nv) {
+      scalePlane(fastBuf, sn, sw, 2, scw, sch, shared, cOut, W, 2, cw, ch, cx, cfx);
+      scalePlane(fastBuf, sn + 1, sw, 2, scw, sch, shared, cOut + 1, W, 2, cw, ch, cx, cfx);
+    } else {
+      scalePlane(fastBuf, sn, scw, 1, scw, sch, shared, cOut, W, 2, cw, ch, cx, cfx);
+      scalePlane(fastBuf, sn + sq, scw, 1, scw, sch, shared, cOut + 1, W, 2, cw, ch, cx, cfx);
+    }
+  }
+  chrome.webview.postMessage(slot | (FMT << 2));
+  slot ^= 1;
+  stat.outF++; stat.copy += t1 - t0; stat.scale += performance.now() - t1;
+}
+
+// Caminho da placa de video (o preferido): o quadro decodificado ja esta na placa. Ela mesma reduz para o tamanho
+// da camera e converte para NV12, desenhando o resultado "empacotado" (4 amostras por ponto) numa imagem pequena;
+// so essa imagem final, ja no formato da camera, e trazida para a memoria. Sem isto, trazer o quadro inteiro de
+// 1080p e reduzir no processador custava uns 50 ms por quadro.
+let gl = null, glOff = false, glProg = null, glTex = null, glFbo = null, glOut = null, glSize = '', glU = null;
+const GL_FS = `
+precision highp float;
+uniform sampler2D t; uniform vec2 size; uniform vec2 sc; uniform vec2 of;
+vec3 px(vec2 p) { vec2 q = (p - of) / sc; if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec3(0.0); return texture2D(t, q).rgb; }
+float Y(vec3 c) { return dot(c, vec3(0.2578, 0.5039, 0.0977)) + 0.0647; }
+float U(vec3 c) { return dot(c, vec3(-0.1484, -0.2891, 0.4375)) + 0.5039; }
+float V(vec3 c) { return dot(c, vec3(0.4375, -0.3672, -0.0703)) + 0.5039; }
+void main() {
+  float x = floor(gl_FragCoord.x), row = floor(gl_FragCoord.y);
+  if (row < size.y) {
+    float v = (row + 0.5) / size.y;
+    gl_FragColor = vec4(Y(px(vec2((4.0 * x + 0.5) / size.x, v))), Y(px(vec2((4.0 * x + 1.5) / size.x, v))),
+                        Y(px(vec2((4.0 * x + 2.5) / size.x, v))), Y(px(vec2((4.0 * x + 3.5) / size.x, v))));
+  } else {
+    float v = (2.0 * (row - size.y) + 1.0) / size.y;
+    vec3 a = px(vec2((4.0 * x + 1.0) / size.x, v)), b = px(vec2((4.0 * x + 3.0) / size.x, v));
+    gl_FragColor = vec4(U(a), V(a), U(b), V(b));
+  }
+}`;
+function glInit() {
+  const c = new OffscreenCanvas(16, 16);
+  const g = c.getContext('webgl', {alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false});
+  if (!g) throw new Error('sem webgl');
+  const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || 'shader'); return s; };
+  const p = g.createProgram();
+  g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'));
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, GL_FS));
+  g.linkProgram(p);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error('link');
+  g.useProgram(p);
+  const buf = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, buf);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+  const a = g.getAttribLocation(p, 'a'); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
+  glTex = g.createTexture(); g.bindTexture(g.TEXTURE_2D, glTex);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+  g.disable(g.BLEND); g.disable(g.DEPTH_TEST); g.pixelStorei(g.PACK_ALIGNMENT, 1);
+  glU = {size: g.getUniformLocation(p, 'size'), sc: g.getUniformLocation(p, 'sc'), of: g.getUniformLocation(p, 'of')};
+  glProg = p; gl = g;
+}
+function glFrame(f) {
+  if (!gl) glInit();
+  const g = gl, ow = W >> 2, oh = H + (H >> 1);
+  if (glSize !== W + 'x' + H) {
+    // a imagem de saida: W/4 pontos de largura (4 amostras em cada), H linhas de luz + H/2 linhas de cor
+    if (glOut) g.deleteTexture(glOut); if (glFbo) g.deleteFramebuffer(glFbo);
+    glOut = g.createTexture(); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, glOut);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, ow, oh, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    glFbo = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, glFbo);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, glOut, 0);
+    if (g.checkFramebufferStatus(g.FRAMEBUFFER) !== g.FRAMEBUFFER_COMPLETE) throw new Error('fbo');
+    g.activeTexture(g.TEXTURE0);
+    glSize = W + 'x' + H;
+  }
+  const t0 = performance.now();
+  const fw = f.displayWidth, fh = f.displayHeight, k = Math.min(W / fw, H / fh);
+  const sx = fw * k / W, sy = fh * k / H;                     // cabe inteira; o que sobra fica preto
+  g.bindFramebuffer(g.FRAMEBUFFER, glFbo); g.viewport(0, 0, ow, oh);
+  g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, glTex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, f);
+  g.uniform2f(glU.size, W, H); g.uniform2f(glU.sc, sx, sy); g.uniform2f(glU.of, (1 - sx) / 2, (1 - sy) / 2);
+  g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+  const t1 = performance.now();
+  g.readPixels(0, 0, ow, oh, g.RGBA, g.UNSIGNED_BYTE, shared.subarray(slot * MAXN, slot * MAXN + ow * oh * 4));
+  painted[slot] = '';
+  chrome.webview.postMessage(slot | (FMT << 2));
+  slot ^= 1;
+  stat.outF++; stat.copy += t1 - t0; stat.scale += performance.now() - t1;
+  stat.fmt = 'placa ' + f.format; stat.size = fw + 'x' + fh;
+}
+
 function onFrame(f) {
+  stat.inF++;
+  if (!glOff && shared && !(W & 3) && !(H & 1)) {
+    try { glFrame(f); f.close(); return; }
+    catch (e) { glOff = true; chrome.webview.postMessage({stat: 'placa de video indisponivel (' + (e && e.message || e) + '); usando o processador'}); }
+  }
+  const vr = f.visibleRect;
+  if (!fastOff && shared && vr && (f.format === 'I420' || f.format === 'NV12') && vr.width >= 4 && vr.height >= 4 && !(vr.width & 1) && !(vr.height & 1) &&
+      f.displayWidth === vr.width && f.displayHeight === vr.height) {
+    if (fastBusy) { stat.drop++; f.close(); return; }                    // ainda no quadro anterior: descarta este
+    fastBusy = true;
+    fastCopy(f).catch(() => { fastOff = true; }).finally(() => { fastBusy = false; f.close(); });
+    return;
+  }
   try {
     if (!shared) return;
     const fw = f.displayWidth, fh = f.displayHeight, s = Math.min(W / fw, H / fh);
     const dw = Math.round(fw * s), dh = Math.round(fh * s);
     if (dw !== W || dh !== H) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }      // em pe: faixas pretas nos lados
     ctx.drawImage(f, (W - dw) >> 1, (H - dh) >> 1, dw, dh);
-    toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN);
+    toNv12(ctx.getImageData(0, 0, W, H).data, shared, slot * MAXN); painted[slot] = '';
     chrome.webview.postMessage(slot | (FMT << 2));
     slot ^= 1;
   } finally { f.close(); }

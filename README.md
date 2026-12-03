@@ -110,7 +110,13 @@ O que o aplicativo faz:
 - **OBS** (opcional): o menu da bandeja cria a fonte "Afinc Cam" na cena atual, e o aplicativo mantém o tamanho
   dela igual ao da transmissão (em pé ou deitado).
 - Inicia com o Windows e fica na bandeja.
-- A câmera "Afinc Cam" oferece 1280×720, 1920×1080 e dois formatos em pé (576×1024 e 1152×2048), a 30 fps.
+- A câmera "Afinc Cam" oferece 1280×720 e 1920×1080 a 30 fps; dois formatos em pé (576×1024 e 1152×2048) podem ser
+  ligados no menu da bandeja ("Formatos da câmera do Windows"). A redução e a conversão da imagem são feitas pela
+  placa de vídeo.
+- A rede é opcional: por padrão só o cabo USB conecta. Para usar por Wi-Fi, ligue em CONEXÃO no telefone e marque
+  "Conectar também por Wi-Fi" no menu da bandeja.
+- O painel mostra a temperatura e a bateria do telefone, e o ícone da bandeja mostra o formato em uso e quantos
+  quadros por segundo a câmera está entregando.
 - Pela rede, a conversa com o telefone é cifrada (veja "Limitações conhecidas").
 - Atalhos de teclado que valem em qualquer programa: Ctrl+Alt+Shift+R grava, +C liga/desliga a câmera, +L troca a
   lente, +F tira foto, +1 a +4 aplicam os quatro primeiros presets. Trocam-se em
